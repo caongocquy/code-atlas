@@ -10,6 +10,9 @@ import { getRepositoryIdentity } from "../../src/core/repository/repository-iden
 import { AtlasStore } from "../../src/storage/atlas/atlas.store.js";
 import type { ParsedFactsBlob } from "../../src/core/facts/facts.types.js";
 import { inspectTriageEvidence } from "./evidence-attribution.js";
+import { findDeclaredArrow } from "./arrow-binding-evidence.js";
+import { normalizeEcmascriptFacts } from "../../src/core/graph/resolver/adapters/ecmascript.js";
+import { RESOLUTION_VERSION } from "../../src/config/constants.js";
 
 type TriageCase = {
   id: string;
@@ -18,6 +21,8 @@ type TriageCase = {
   sourceNeedle: string;
   calleeName: string;
   callerName: string;
+  callerArrowLine?: number;
+  targetArrowBinding?: boolean;
   targetLine?: number;
   category: "internal_candidate" | "external_builtin" | "dynamic_callback";
   targetFile?: string;
@@ -35,7 +40,7 @@ export const pQueueTriageCases: readonly TriageCase[] = [
   { id: "pqueue-private-findindex", callerName: "PriorityQueue.setPriority", targetLine: 29,  file: "source/priority-queue.ts", line: 93, sourceNeedle: "this.#findIndex(element", calleeName: "this.#findIndex", category: "internal_candidate", targetFile: "source/priority-queue.ts", targetName: "PriorityQueue.#findIndex", explanation: "PriorityQueue private method declared at line 29 and invoked inside setPriority." },
   { id: "pqueue-private-compact", callerName: "PriorityQueue.#removeFirst", targetLine: 18,  file: "source/priority-queue.ts", line: 52, sourceNeedle: "this.#compact()", calleeName: "this.#compact", category: "internal_candidate", targetFile: "source/priority-queue.ts", targetName: "PriorityQueue.#compact", explanation: "PriorityQueue private method declared at line 18 and called by #removeFirst." },
   { id: "pqueue-private-removefirst", callerName: "PriorityQueue.remove", targetLine: 40,  file: "source/priority-queue.ts", line: 114, sourceNeedle: "this.#removeFirst()", calleeName: "this.#removeFirst", category: "internal_candidate", targetFile: "source/priority-queue.ts", targetName: "PriorityQueue.#removeFirst", explanation: "PriorityQueue private method declared at line 40 and called by remove." },
-  { id: "pqueue-validate-limit", callerName: "validateRateLimit", targetLine: 53,  file: "source/index.ts", line: 60, sourceNeedle: "validateLimit('intervalCap'", calleeName: "validateLimit", category: "internal_candidate", targetFile: "source/index.ts", targetName: "validateLimit", explanation: "File-local const arrow declaration at line 53; may be represented as a variable rather than function graph node." },
+  { id: "pqueue-validate-limit", callerName: "validateRateLimit", callerArrowLine: 59, targetArrowBinding: true, targetLine: 53,  file: "source/index.ts", line: 60, sourceNeedle: "validateLimit('intervalCap'", calleeName: "validateLimit", category: "internal_candidate", targetFile: "source/index.ts", targetName: "validateLimit", explanation: "File-local const arrow declaration at line 53; may be represented as a variable rather than function graph node." },
   { id: "pqueue-builtin-trunc", callerName: "lowerBound",  file: "source/lower-bound.ts", line: 8, sourceNeedle: "Math.trunc(count / 2)", calleeName: "Math.trunc", category: "external_builtin", explanation: "Math.trunc is a JavaScript built-in with no project-local function target." },
   { id: "pqueue-parameter-comparator", callerName: "lowerBound",  file: "source/lower-bound.ts", line: 11, sourceNeedle: "comparator(array[it]!", calleeName: "comparator", category: "dynamic_callback", explanation: "Function-valued comparator parameter is supplied by the caller; no unique callee declaration can be selected from this call alone." },
 ];
@@ -52,10 +57,11 @@ export async function auditPinnedRepository(root: string, commit: string) {
   assert.equal(sha.status, 0, sha.stderr);
   assert.equal(sha.stdout.trim(), commit, "Source tree must be pinned");
   const db = new AtlasStore(path.join(root, ".codeatlas", "atlas.db"), { readOnly: true });
+  const repositoryIdentity = getRepositoryIdentity(root);
   let graph;
-  try { graph = db.loadGraph(getRepositoryIdentity(root).id); }
+  try { graph = db.loadGraph(repositoryIdentity.id); }
   finally { db.close(); }
-  const files = new Map<string, { lines: string[]; facts: ParsedFactsBlob }>();
+  const files = new Map<string, { lines: string[]; facts: ParsedFactsBlob; normalized: ReturnType<typeof normalizeEcmascriptFacts> }>();
   async function loadFacts(relativePath: string) {
     const cached = files.get(relativePath);
     if (cached) return cached;
@@ -64,7 +70,13 @@ export async function auditPinnedRepository(root: string, commit: string) {
       contentHash: createHash("sha256").update(source).digest("hex") });
     assert.equal(result.kind, "facts");
     if (result.kind !== "facts") throw new Error("Parser did not return facts");
-    const loaded = { lines: source.split("\n"), facts: result.facts };
+    const normalized = normalizeEcmascriptFacts(result.facts, {
+      generationId: "ca02-source-triage",
+      repositoryIdentity,
+      sourceUnit: { repositoryId: repositoryIdentity.id, relativePath, language: "typescript" },
+      resolutionVersion: RESOLUTION_VERSION,
+    });
+    const loaded = { lines: source.split("\n"), facts: result.facts, normalized };
     files.set(relativePath, loaded);
     return loaded;
   }
@@ -78,16 +90,27 @@ export async function auditPinnedRepository(root: string, commit: string) {
       site.calleeText === entry.calleeName || site.calleeText.replace(/\s/g, "") === entry.calleeName.replace(/\s/g, ""));
     // Keep source declaration facts and nearby graph nodes separate from exact identity matches.
     const target = entry.targetFile && entry.targetName ? { file: entry.targetFile, name: entry.targetName } : null;
+    const targetFacts = target ? (await loadFacts(target.file)).facts : null;
+    const callerArrow = entry.callerArrowLine !== undefined
+      ? findDeclaredArrow(file.facts, entry.callerName, entry.callerArrowLine) : null;
+    const targetArrow = entry.targetArrowBinding && targetFacts && target && entry.targetLine !== undefined
+      ? findDeclaredArrow(targetFacts, target.name, entry.targetLine) : null;
+    // A source binding can name an already-published anonymous function. Require
+    // the exact initializer/scope/symbol chain, not a same-line name guess.
+    const graphCaller = { file: entry.file, name: callerArrow?.symbol.declaredQualifiedName ?? entry.callerName };
+    const graphTarget = target ? { ...target, name: targetArrow?.symbol.declaredQualifiedName ?? target.name } : null;
+    const callerIdentityProven = entry.callerArrowLine === undefined
+      || (callerArrow !== null && matchingCallsites.length === 1 && matchingCallsites[0]?.callerId === callerArrow.symbol.localId);
+    const targetIdentityProven = !entry.targetArrowBinding || targetArrow !== null;
     const evidence = inspectTriageEvidence({
       site: { file: entry.file, line: entry.line },
-      matchingCallsiteCount: matchingCallsites.length,
+      matchingCallsiteCount: callerIdentityProven && targetIdentityProven ? matchingCallsites.length : 0,
       lineCallsiteCount: lineCallsites.length,
-      caller: { file: entry.file, name: entry.callerName },
-      target,
+      caller: graphCaller,
+      target: graphTarget,
       nodes: graph.nodes,
       edges: graph.edges,
     });
-    const targetFacts = target ? (await loadFacts(target.file)).facts : null;
     const targetDeclarations = targetFacts?.symbols.filter(symbol =>
       (symbol.declaredQualifiedName ?? symbol.name) === entry.targetName || symbol.range.startLine === entry.targetLine) ?? [];
     const nearbyTargetNodes = target ? graph.nodes.filter(node => node.file === target.file &&
@@ -106,6 +129,22 @@ export async function auditPinnedRepository(root: string, commit: string) {
         ...site, caller: file.facts.symbols.find(symbol => symbol.localId === site.callerId) ?? null,
       })),
       sourceMemberFacts: sourceMembers,
+      // Replay the same production normalizer on the parser facts. These are
+      // candidate/evidence observations, not a new resolver or independent labels.
+      normalizedMembers: file.normalized.members.filter(member => sourceMembers.some(source =>
+        member.evidenceId === `${entry.file}:member:${source.localId}`)),
+      receiverDiagnostics: file.normalized.diagnostics.filter(diagnostic =>
+        diagnostic.code === "receiver_type_unknown" && diagnostic.range?.startLine === entry.line),
+      sourceCallerScopes: matchingCallsites.map(site => {
+        const scope = file.facts.containmentScopes.find(item => item.localId === site.scopeId);
+        return { scope: scope ?? null, parent: file.facts.containmentScopes.find(item => item.localId === scope?.parentId) ?? null };
+      }),
+      graphCaller,
+      graphTarget,
+      callerArrowBindingEvidence: callerArrow,
+      targetArrowBindingEvidence: targetArrow,
+      callerIdentityProven,
+      targetIdentityProven,
       targetDeclarationLine: entry.targetLine ?? null,
       parserTargetDeclarations: targetDeclarations,
       nearbyTargetNodes,
