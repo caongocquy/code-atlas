@@ -179,3 +179,55 @@ remain authoritative, and an unavailable submodule is still a hard failure.
 Offline recovery tests cover upstream success, exact fallback, wrong commit,
 unconfigured fallback, invalid URL and missing submodule. Native Intel build
 remains blocked until trusted exact source is accessible. **NO-GO.**
+
+
+### Source recovery candidate review (2026-11-30)
+
+PR #42 exact HEAD `3a702185bacb3804fde4e46fda056310bc4b5ced`: current-master differential
+run 45925733528 now PASS on rerun (Windows Node 22 job 140344750035).
+The original job 140266494389 failed
+`phase17c-c-scheduled.test.ts:143` (undefined catalog entry).
+The same test passed in the exact-head native matrix; artifact 15167247526
+reports 1584 tests / 1581 passed / zero failed / three skipped and zero
+missing reviewed identities. Root cause of the intermittent failure is
+not established. Retain the original failed-run evidence; do not treat
+rerun success alone as a fix.
+
+Official ONNX source commit endpoint still returns 404. For the pinned
+1.30.0 release, the Microsoft.ML.OnnxRuntime 1.30.0 NuGet metadata
+(https://feed.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.30.0) independently
+identifies commit `f2c39fe2f838cf35ce7da92824f5a5e3ee6e88a7`.
+
+Reviewed source transport candidate:
+https://github.com/Bradley01429/onnxruntime.git.
+The mirror owner reports a pre-outage clone in ONNX issue #8842; this is
+a claim, not an official endorsement. ONNX maintainers warn that third-party
+repositories and binaries are not associated with their project.
+Read-only GitHub API checks on 2026-11-30 found:
+- Exact commit and v1.30.0 tag agree with the independently published pin.
+- GitHub reports commit signature verified=true, reason=valid.
+- Commit tree `6b84a1b42d42b515460b1d502fe6d30b9b2964f8` and VERSION_NUMBER 1.30.0.
+- Pinned .gitmodules uses the original HTTPS upstream repositories.
+- All three top-level gitlink commits were found in those original upstreams:
+  onnx/onnx `2bb50465112feca9003e1ed654d77f01ff1415ca`,
+  google/libprotobuf-mutator `7a2ed51a6b682a83e345ff49fc4cfd7ca47550db`,
+  emscripten-core/emsdk `c0bb220cb6e6f4e0fabb6f6db9efd53390ef5e56`.
+
+Use this specific, reviewed source transport candidate only in read-only-permission
+PR portable smoke, with the official source first and explicit repository
+variable taking precedence. No third-party prebuilt binaries are consumed.
+Check the exact pinned commit, root tree, version, clean tracked worktree and
+recursive submodules before native build. Use an isolated smoke cache namespace
+so the temporary qualification route does not seed the release cache.
+All build flags, platform coverage, package smoke and regression checks remain
+required. Remove the temporary PR fallback when official source is available.
+The release workflow still requires the explicit maintainer-approved mirror
+variable when upstream is unavailable; no repository variable or publication
+authorization is changed here.
+
+Limitations: local Git transport remains DNS-blocked, so actual mirror fetch,
+recursive checkout and native build have not yet been demonstrated. The mirror
+is not official; API signature/commit checks are evidence of the pinned
+source identity, not a security audit of ONNX or its build-time dependencies.
+PR qualification must pass on the new exact HEAD. Merge/release decision remains
+NO-GO until the outstanding gates and intermittent-failure disposition are met.

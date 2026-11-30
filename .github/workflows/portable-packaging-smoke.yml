@@ -82,7 +82,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/code-atlas-onnx-native
-          key: onnx-1.30.0-f2c39fe2f838cf35ce7da92824f5a5e3ee6e88a7-macos15-x64-coreml-webgpu-cmake3.31.8-minos13.5-v2
+          key: portable-smoke-onnx-1.30.0-f2c39fe2f838cf35ce7da92824f5a5e3ee6e88a7-macos15-x64-coreml-webgpu-cmake3.31.8-minos13.5-v2
       - name: Verify ONNX source recovery contract offline
         if: matrix.platform == 'darwin' && matrix.arch == 'x64'
         shell: bash
@@ -91,8 +91,16 @@ jobs:
         if: matrix.platform == 'darwin' && matrix.arch == 'x64' && steps.onnx-cache.outputs.cache-hit != 'true'
         shell: bash
         env:
-          CODE_ATLAS_ONNX_SOURCE_MIRROR: ${{ vars.CODE_ATLAS_ONNX_SOURCE_MIRROR }}
-        run: bash scripts/checkout-onnx-source.sh .onnx-source f2c39fe2f838cf35ce7da92824f5a5e3ee6e88a7 1.30.0
+          # Temporary PR smoke transport only; never selected by release-artifacts.yml.
+          # The immutable release commit is independently published by Microsoft.
+          # See docs/ca01-qualification.md for the signed commit and submodule review.
+          CODE_ATLAS_ONNX_SOURCE_MIRROR: ${{ vars.CODE_ATLAS_ONNX_SOURCE_MIRROR || (github.event_name == 'pull_request' && 'https://github.com/Bradley01429/onnxruntime.git' || '') }}
+        run: |
+          set -euo pipefail
+          bash scripts/checkout-onnx-source.sh .onnx-source f2c39fe2f838cf35ce7da92824f5a5e3ee6e88a7 1.30.0
+          test "$(git -C .onnx-source rev-parse 'HEAD^{tree}')" = '6b84a1b42d42b515460b1d502fe6d30b9b2964f8'
+          git -C .onnx-source diff --quiet HEAD --
+          git -C .onnx-source submodule status --recursive
       - uses: actions/download-artifact@v4
         with:
           name: code-atlas-parser-consumer-package
