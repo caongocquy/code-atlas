@@ -40,3 +40,31 @@ test("CA-02 refuses duplicate and unsupported/incomplete adjudications", () => {
     ...good, review: { ...good.review, status: "resolved" as const, expectedTargets: [] },
   }]), /expected targets/);
 });
+
+
+test("CA-02 rejects unsupported statuses and malformed file-qualified targets in JSON packets", () => {
+  type ReviewSites = Parameters<typeof scoreAdjudicatedSites>[0];
+  const good = reviewed("valid", "resolved", [target("ok")], [target("ok")]);
+  const scoreJson = (value: unknown) => scoreAdjudicatedSites(JSON.parse(JSON.stringify(value)) as ReviewSites);
+  assert.throws(() => scoreJson([{ ...good, review: { ...good.review, status: "typo", expectedTargets: [] } }]), /Unsupported review status/);
+  for (const malformed of [{}, { to: "ok" }, { to: "", targetFile: "src/index.ts" },
+    { to: "ok", targetFile: " " }, { to: 5, targetFile: "src/index.ts" }, null]) {
+    assert.throws(() => scoreJson([{ ...good, predictedTargets: [malformed], review: { ...good.review, expectedTargets: [malformed] } }]), /file-qualified target/);
+    assert.throws(() => scoreJson([{ ...good, review: { ...good.review, expectedTargets: [malformed] } }]), /file-qualified target/);
+  }
+  assert.throws(() => scoreJson([{ ...good, id: " " }]), /unique ID/);
+  assert.throws(() => scoreJson([{ ...good, review: { ...good.review, expectedTargets: "ok" } }]), /must be an array/);
+  assert.throws(() => scoreJson([]), /contain callsites/);
+});
+
+test("CA-02 keeps partial review unscored and rejects inconsistent pending labels", () => {
+  const good = reviewed("valid", "resolved", [target("ok")], [target("ok")]);
+  const pending = { id: "pending", predictedTargets: [],
+    review: { status: "pending" as const, expectedTargets: null, reviewer: null, notes: null } };
+  assert.deepEqual(scoreAdjudicatedSites([good, pending]), {
+    status: "review_required", counts: { total: 2, reviewed: 1, pending: 1 }, metrics: null,
+  });
+  assert.throws(() => scoreAdjudicatedSites([good, {
+    ...pending, review: { ...pending.review, expectedTargets: [target("ok")] },
+  }]), /Pending callsite must not claim/);
+});

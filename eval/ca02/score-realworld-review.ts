@@ -24,17 +24,35 @@ function targetKey(value: Candidate): string {
   return JSON.stringify([value.targetFile, value.to]);
 }
 
+function validateTargets(value: unknown, label: string): void {
+  assert.ok(Array.isArray(value), `${label} must be an array`);
+  for (const candidate of value) {
+    assert.ok(candidate && typeof candidate === "object"
+      && typeof candidate.targetFile === "string" && candidate.targetFile.trim()
+      && typeof candidate.to === "string" && candidate.to.trim(),
+    `${label} requires a nonempty file-qualified target`);
+  }
+}
+
 /** Count only exact symbol-target and file matches on independently reviewed callsites. */
 export function scoreAdjudicatedSites(sites: Review[]): Adjudication {
+  // Review packets are loaded from JSON; TypeScript types alone cannot validate labels.
+  assert.ok(Array.isArray(sites) && sites.length > 0, "Review packet must contain callsites");
   const ids = new Set<string>();
   let reviewed = 0;
   for (const site of sites) {
-    assert.ok(site.id && !ids.has(site.id), "Each review item needs a unique ID");
+    assert.ok(site && typeof site.id === "string" && site.id.trim() && !ids.has(site.id), "Each review item needs a unique ID");
     ids.add(site.id);
-    assert.ok(Array.isArray(site.predictedTargets), "Predicted targets are required");
-    if (site.review.status === "pending") continue;
-    assert.ok(site.review.reviewer?.trim(), "Reviewed callsite requires a named reviewer");
-    assert.ok(site.review.notes?.trim(), "Reviewed callsite requires source-backed justification");
+    validateTargets(site.predictedTargets, "Predicted targets");
+    assert.ok(site.review && ["pending", "resolved", "unresolved", "external", "ambiguous"].includes(site.review.status),
+      "Unsupported review status");
+    if (site.review.status === "pending") {
+      assert.equal(site.review.expectedTargets, null, "Pending callsite must not claim expected targets");
+      continue;
+    }
+    assert.ok(typeof site.review.reviewer === "string" && site.review.reviewer.trim(), "Reviewed callsite requires a named reviewer");
+    assert.ok(typeof site.review.notes === "string" && site.review.notes.trim(), "Reviewed callsite requires source-backed justification");
+    validateTargets(site.review.expectedTargets, "Reviewed expected targets");
     if (site.review.status === "resolved") {
       assert.ok(site.review.expectedTargets?.length, "Resolved callsite requires expected targets");
     } else {
