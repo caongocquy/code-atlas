@@ -104,6 +104,8 @@ export type MemberFact = {
   memberName: string;
   memberKind: "field" | "method" | "property";
   access: "instance" | "static" | "extension";
+  /** Parser-proven direct call of an ordinary private instance method on this. */
+  privateThisMethod?: { ownerScopeId: FactLocalId; declarationRange: SourceRangeFact };
   range: SourceRangeFact;
 };
 

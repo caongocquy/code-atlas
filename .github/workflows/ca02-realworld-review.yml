@@ -28,7 +28,7 @@ jobs:
       - name: Typecheck
         run: pnpm exec tsc --noEmit
       - name: Validate independent review score gating
-        run: node --import tsx/esm --test test/ca02-realworld-review.test.ts test/ca02-evidence-attribution.test.ts test/ca02-arrow-binding-evidence.test.ts
+        run: node --import tsx/esm --test test/ca02-realworld-review.test.ts test/ca02-evidence-attribution.test.ts test/ca02-arrow-binding-evidence.test.ts test/ca02-private-this-method.test.ts
       - name: Prepare native parser runtime
         run: node scripts/parser-distribution.mjs prepare --build-missing
       - name: Checkout pinned public TypeScript repository

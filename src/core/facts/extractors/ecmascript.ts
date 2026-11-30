@@ -49,6 +49,42 @@ function objectiveSyntaxIsComplete(root: Parser.SyntaxNode): boolean {
   return complete;
 }
 
+// Only direct this.#name() calls within a class declaration's ordinary instance
+// method body are in scope. Private fields, accessors, static and decorated
+// methods, and nested callable/class boundaries are deliberately excluded.
+function privateThisMethodDeclaration(node: Parser.SyntaxNode, object: Parser.SyntaxNode, property: Parser.SyntaxNode) {
+  if (object.type !== "this" || property.type !== "private_property_identifier") return undefined;
+  const call = node.parent;
+  const callee = call?.childForFieldName("function");
+  if (call?.type !== "call_expression" || callee?.startIndex !== node.startIndex || callee.endIndex !== node.endIndex) return undefined;
+  if (node.children.some(child => child.type === "optional_chain") || call.children.some(child => child.type === "optional_chain")) return undefined;
+  let method: Parser.SyntaxNode | undefined;
+  for (let ancestor = call.parent; ancestor; ancestor = ancestor.parent) {
+    if (ancestor.type === "method_definition") { method = ancestor; break; }
+    if (ancestor.type.includes("function") || ancestor.type.includes("class") || ancestor.type === "static_block") return undefined;
+  }
+  const classBody = method?.parent;
+  const owner = classBody?.parent;
+  if (!method || classBody?.type !== "class_body" || owner?.type !== "class_declaration") return undefined;
+  const ordinary = (candidate: Parser.SyntaxNode) => candidate.type === "method_definition"
+    && !!candidate.childForFieldName("body")
+    && !candidate.children.some(child => ["static", "get", "set", "decorator"].includes(child.type));
+  const methodBody = method.childForFieldName("body");
+  if (!ordinary(method) || !methodBody || node.startIndex < methodBody.startIndex || node.endIndex > methodBody.endIndex) return undefined;
+  // A decorator can replace an ordinary private method. Avoid decorated class bodies.
+  if (classBody.namedChildren.some(child => child.type === "decorator" || child.children.some(part => part.type === "decorator"))) return undefined;
+  const matches = classBody.namedChildren.filter(child =>
+    (child.childForFieldName("name") ?? child.childForFieldName("property"))?.text === property.text);
+  if (matches.length !== 1 || !ordinary(matches[0]!)) return undefined;
+  return { owner, method, declaration: matches[0]! };
+}
+
+function sameSourceRange(left: SourceRangeFact, right: SourceRangeFact): boolean {
+  return left.startLine === right.startLine && left.endLine === right.endLine
+    && left.startColumn !== undefined && left.endColumn !== undefined
+    && left.startColumn === right.startColumn && left.endColumn === right.endColumn;
+}
+
 function extractEcmascriptTreeFacts(parsed: ParsedSource | undefined, input: LanguageFactExtractorInput): FactExtractionOutcome {
   try {
     if (!parsed) return { kind: "infrastructure_failure", error: new Error(`Unable to parse ${input.language} source`) };
@@ -257,7 +293,15 @@ function extractEcmascriptTreeFacts(parsed: ParsedSource | undefined, input: Lan
         const object = node.childForFieldName("object"), property = node.childForFieldName("property");
         if (object && property) {
           const receiver = expressionFor(object, object.type === "call_expression" ? "call" : object.type === "member_expression" ? "member" : object.type === "identifier" ? "identifier" : "other");
-          members.push({ localId: next("member"), receiverId: receiver.localId, memberName: property.text, memberKind: "method", access: "instance", range: range(node) });
+          const privateTarget = privateThisMethodDeclaration(node, object, property);
+          const callerScope = privateTarget && containmentScopes.find(scope => scope.localId === scopeStack.at(-1));
+          const ownerScope = callerScope && containmentScopes.find(scope => scope.localId === callerScope.parentId);
+          const privateThisMethod = privateTarget && callerScope?.kind === "method_definition" && ownerScope?.kind === "class_declaration"
+            && sameSourceRange(callerScope.range, range(privateTarget.method))
+            && sameSourceRange(ownerScope.range, range(privateTarget.owner))
+            ? { ownerScopeId: ownerScope.localId, declarationRange: range(privateTarget.declaration) } : undefined;
+          members.push({ localId: next("member"), receiverId: receiver.localId, memberName: property.text, memberKind: "method", access: "instance", range: range(node),
+            ...(privateThisMethod ? { privateThisMethod } : {}) });
           expressionFor(node, "member");
         }
       }

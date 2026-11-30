@@ -208,6 +208,9 @@ function isMemberFact(value: unknown): boolean {
     && MEMBER_KINDS.has(value.memberKind)
     && typeof value.access === "string"
     && MEMBER_ACCESS.has(value.access)
+    && (value.privateThisMethod === undefined || (isRecord(value.privateThisMethod)
+      && isFactId(value.privateThisMethod.ownerScopeId)
+      && isRange(value.privateThisMethod.declarationRange)))
     && isRange(value.range);
 }
 
