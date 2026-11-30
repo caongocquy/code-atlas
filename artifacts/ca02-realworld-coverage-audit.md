@@ -39,3 +39,12 @@ However, the **semantic root cause of 4,098 unknown decisions has not been indep
 5. Do not mark CA-02 Done until independent review and wider repository evaluation. G2/G3/D16 gates are not modified by this PR.
 
 **This PR is diagnostic instrumentation/CI only, not a production resolver change.**
+
+
+## 2026-11-30 — Measurement correction and post-merge baseline
+
+Exact PR #44 head `54d629869f979dcfae24fc9f6d17e7970c05763a`, [run 46356613170](https://github.com/caongocquy/code-atlas/actions/runs/46356613170), artifact 15349000083: 17 files, 4099 parsed and processed callsites, 1 resolved, 4098 unresolved, 0 ambiguous, 1 published call edge, 2 compact evidence records, 1 matching parsed line, 1189 same-line ambiguous callsites, zero parse-diagnostic files. Review remains 0/160, metrics null. Histogram 10923 unknown records spans relation types. The eight author-reviewed anchors reproduce the historical broad-match counts (5/6 represented targets, 1/6 matching edge).
+
+Correction to the historical interpretation above: subtracting distinct published edges from resolved callsite decisions does **not** establish a lower bound on publication loss. Three resolved sites may be represented by one edge (existing repeated-callsite regression). No decision-to-edge join is available from bounded compact provenance. Report `resolvedDecisionsWithoutPublishedEdges: null` rather than an invented loss estimate; line-level evidence coverage separates unique, ambiguous and unmatched lines and is not a substitute for decision-level coverage. Aggregate parser/decision equality likewise does not prove one-to-one site identity.
+
+The source triage now requires exact file/qualified caller and target identities, unique nodes and one parser callsite on the source line before counting a matching edge. Same-name suffixes cannot satisfy owner-qualified targets. Unattributable cases return null rather than a negative prediction; nearby nodes and parser declarations/member receiver facts are evidence only, not fallback targets. This remains line-level provenance, not a site-ID join or an independent accuracy oracle. Keep historic packets immutable and compare fresh artifacts under the new measurement contract. No production resolver or MCP changes.
