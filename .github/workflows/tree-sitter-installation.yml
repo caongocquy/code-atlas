@@ -395,7 +395,7 @@ jobs:
     permissions:
       contents: read
     env:
-      CA01_BASE: eeb5a33584f19af71871c7e09c21a6e21cf7c111
+      CA01_BASE: e36d47ceeed2c617d3a5417d5a8ec65f9570b582
       CA01_PR_BASE: ${{ github.event.pull_request.base.sha }}
       CODE_ATLAS_EVAL_OFFLINE: '1'
     steps:
@@ -408,7 +408,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/checkout@v4
         with:
-          ref: eeb5a33584f19af71871c7e09c21a6e21cf7c111
+          ref: e36d47ceeed2c617d3a5417d5a8ec65f9570b582
           path: .release-base
       - uses: actions/setup-node@v4
         with:
@@ -426,7 +426,7 @@ jobs:
             exit 1
           fi
           git merge-base --is-ancestor "$CA01_BASE" HEAD
-          git diff --exit-code "$CA01_BASE" -- package.json pnpm-lock.yaml scripts/parser-sources.json
+          git diff --exit-code "$CA01_BASE" -- package.json pnpm-lock.yaml scripts/parser-sources.json scripts/compare-ca01-tests.mjs scripts/run-ca01-suite.mjs scripts/ca01-test-reporter.mjs
           corepack enable
           corepack prepare pnpm@11.22.0 --activate
           mkdir -p .evidence
@@ -503,10 +503,10 @@ jobs:
           output_root="$(node -p 'require("node:path").resolve(".evidence")')"
           candidate_root="$(node -p 'process.cwd()')"
           temp_root="$(node -p 'require("node:os").tmpdir()')"
-          # Every supported runtime must reproduce the exact source-bound reviewed locations.
-          # The original comparator still rejects new failures, changed errors, skips and missing tests.
-          node scripts/ca01-reviewed-identity-migration.mjs "$output_root/baseline" "$output_root/candidate" "$output_root/reviewed-migration.json" "$baseline_root" "$candidate_root" "$temp_root" test/fixtures/ca01-reviewed-identity-migration-v3.json
-          node --input-type=module -e 'import fs from "node:fs";const r=JSON.parse(fs.readFileSync(".evidence/reviewed-migration.json","utf8"));fs.writeFileSync(".evidence/comparison.json",JSON.stringify(r.raw,null,2)+"\n");if(!r.translated.strictGreen.candidate||!r.translated.differentialPass)throw new Error("Reviewed integration comparison did not qualify");'
+          # Current master diagnostic has no moved test identities. Require the
+          # unchanged baseline comparator, with no historical migration or waiver.
+          node .release-base/scripts/compare-ca01-tests.mjs "$output_root/baseline" "$output_root/candidate" "$output_root/comparison.json" "$baseline_root" "$candidate_root" "$temp_root"
+          node --input-type=module -e 'import fs from "node:fs";const r=JSON.parse(fs.readFileSync(".evidence/comparison.json","utf8"));if(!r.strictGreen.baseline||!r.strictGreen.candidate||!r.differentialPass)throw new Error("Integration comparison did not qualify");'
       - name: Record independent test identity evidence
         if: ${{ always() && !cancelled() && steps.suites.outcome == 'success' }}
         shell: bash
@@ -531,8 +531,8 @@ jobs:
         if: always()
         shell: bash
         run: |
-          if [[ -f .evidence/comparison.json || -f .evidence/reviewed-migration.json ]]; then
-            node --input-type=module -e 'import fs from "node:fs";const reviewed=fs.existsSync(".evidence/reviewed-migration.json")?JSON.parse(fs.readFileSync(".evidence/reviewed-migration.json")):null;const raw=reviewed?.raw??JSON.parse(fs.readFileSync(".evidence/comparison.json"));const r=reviewed?.translated??raw;fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `CA-01 integration target ${process.env.CA01_BASE}; strict candidate: ${r.strictGreen.candidate?"PASS":"FAIL"}; raw differential: ${raw.differentialPass?"PASS":"FAIL"}; integration differential: ${r.differentialPass?"PASS":"FAIL"}. Baseline failures: ${r.baseline.fail}; candidate failures: ${r.candidate.fail}; reviewed location pairs: ${reviewed?.reviewedPairs.length??0}. No merge/release authorization; independent frozen attestation unchanged.\n`);'
+          if [[ -f .evidence/comparison.json ]]; then
+            node --input-type=module -e 'import fs from "node:fs";const r=JSON.parse(fs.readFileSync(".evidence/comparison.json"));fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `CA-01 integration target ${process.env.CA01_BASE}; strict baseline: ${r.strictGreen.baseline?"PASS":"FAIL"}; strict candidate: ${r.strictGreen.candidate?"PASS":"FAIL"}; raw differential: ${r.differentialPass?"PASS":"FAIL"}. Baseline failures: ${r.baseline.fail}; candidate failures: ${r.candidate.fail}; reviewed location pairs: 0. No merge/release authorization; independent frozen attestation unchanged.\n`);'
           else
             echo 'CA-01 comparison NOT RUN or incomplete; no qualification claim.' >> "$GITHUB_STEP_SUMMARY"
           fi
