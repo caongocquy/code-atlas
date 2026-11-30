@@ -7,6 +7,7 @@ on:
       - 'test/ca02-realworld-review.test.ts'
       - 'test/ca02-evidence-attribution.test.ts'
       - 'test/ca02-arrow-binding-evidence.test.ts'
+      - 'test/ca02-private-this-method.test.ts'
       - '.github/workflows/ca02-realworld-review.yml'
   workflow_dispatch:
 
@@ -28,9 +29,11 @@ jobs:
       - name: Typecheck
         run: pnpm exec tsc --noEmit
       - name: Validate independent review score gating
-        run: node --import tsx/esm --test test/ca02-realworld-review.test.ts test/ca02-evidence-attribution.test.ts test/ca02-arrow-binding-evidence.test.ts test/ca02-private-this-method.test.ts
+        run: node --import tsx/esm --test test/ca02-realworld-review.test.ts test/ca02-evidence-attribution.test.ts test/ca02-arrow-binding-evidence.test.ts
       - name: Prepare native parser runtime
         run: node scripts/parser-distribution.mjs prepare --build-missing
+      - name: Validate native private method regression
+        run: node --import tsx/esm --test test/ca02-private-this-method.test.ts
       - name: Checkout pinned public TypeScript repository
         shell: bash
         run: |
