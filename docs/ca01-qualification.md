@@ -121,3 +121,113 @@ Opt-in relation responses expose `output.resultCounts.beforeFilter` and
 pagination. `totalReturned` counts only `results` in the current page, including
 zero after full filtering. These counts are not repository-wide totals. Calls
 without response options retain the legacy handler contract.
+
+## Integration target requalification (PR #42, 2026-11-26)
+
+The maintainer requested the next qualification run against current master
+`eeb5a33584f19af71871c7e09c21a6e21cf7c111` after reviewing the Linux Node 22 migration evidence from
+candidate `52a70f50b6135bcf4ca474143f583b2404fc606b`, run 45756053010, artifact 15088375819.
+That artifact reports 1,575 candidate tests: 1,572 pass, zero fail, three skip;
+raw missing identities 10, reviewed missing identities zero, no added/changed
+failures or new skips, reviewed differential PASS. This approves proceeding with
+integration-target qualification, not merge, release, or a baseline-debt waiver.
+
+The eight-cell CA-01 matrix now uses that exact integration base and candidate
+HEAD. The frozen comparator remains unchanged. Only Linux x64 Node 22.23.3 may
+apply the ten exact source-blob-bound mappings from the reviewed manifest; raw
+and translated reports are retained. Other tuples must pass the raw comparator
+until separately reviewed. Every tuple must also pass strict candidate green,
+focused contracts, unchanged full-payload legacy parity against the integration
+target and packed consumer checks. No baseline artifacts or historical v1.7.0
+protected attestation inputs are replaced. The legacy parity script's default
+continues to require the historical frozen target.
+
+**Current decision: NO-GO.** Fresh matrix evidence is pending; macOS Intel ONNX
+upstream acquisition remains blocked. Historical evidence above is retained.
+
+### Legacy inspection budget compatibility
+
+Integration-target artifact 15097459691 (run 45774802851) captured all 11 MCP
+legacy cases. After excluding the existing volatile timing metrics, only
+`inspect_retrieval` differed, at `retrievalOnly.tokens`, `withGraph.tokens`,
+and `finalContext.tokens` (2069 versus 3932 for the 4000-token workload).
+The prior algorithm conservatively charged the already-selected context twice.
+Preserve that selection only for MCP inspection requests without `response`;
+explicit compact/focused/full modes and all ordinary core budget callers use the
+corrected whole-context policy. No parity assertions or captured baseline payloads
+are altered. A separate regression checks both policies and their MCP routing.
+
+### Portable Intel source availability (2026-11-27)
+
+Candidate `bbcfd11996306749b122c31159e7ac8beffa5a30`: 9/10 workflows passed. The Phase14B integration
+qualification passed all eight native OS/Node cells, current-master differential
+passed all four cells, and Linux/Windows/macOS ARM64 portable builds passed.
+Portable run 45793054204, job 139832471643, failed before the Intel ONNX build:
+repository and pinned-commit API requests returned 404, Git upload-pack 401.
+The upstream outage is independently reported in ONNX issue #8842 (opened
+2026-11-17). Its cause is not verified.
+
+Source recovery keeps official upstream first. If a maintainer has independently
+reviewed a trusted, publicly readable GitHub copy of the exact ONNX source,
+set repository Actions variable `CODE_ATLAS_ONNX_SOURCE_MIRROR` to its
+credential-free HTTPS Git URL. Both portable and release packaging can use that
+explicitly configured fallback; all commit/version/submodule checks, native
+build flags, binary validation, cache keys, and release gates remain unchanged.
+Do not set it to a randomly discovered mirror. No mirror is configured or
+verified by this change. The original Git origin and pinned submodule sources
+remain authoritative, and an unavailable submodule is still a hard failure.
+Offline recovery tests cover upstream success, exact fallback, wrong commit,
+unconfigured fallback, invalid URL and missing submodule. Native Intel build
+remains blocked until trusted exact source is accessible. **NO-GO.**
+
+
+### Source recovery candidate review (2026-11-30)
+
+PR #42 exact HEAD `3a702185bacb3804fde4e46fda056310bc4b5ced`: current-master differential
+run 45925733528 now PASS on rerun (Windows Node 22 job 140344750035).
+The original job 140266494389 failed
+`phase17c-c-scheduled.test.ts:143` (undefined catalog entry).
+The same test passed in the exact-head native matrix; artifact 15167247526
+reports 1584 tests / 1581 passed / zero failed / three skipped and zero
+missing reviewed identities. Root cause of the intermittent failure is
+not established. Retain the original failed-run evidence; do not treat
+rerun success alone as a fix.
+
+Official ONNX source commit endpoint still returns 404. For the pinned
+1.30.0 release, the Microsoft.ML.OnnxRuntime 1.30.0 NuGet metadata
+(https://feed.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.30.0) independently
+identifies commit `f2c39fe2f838cf35ce7da92824f5a5e3ee6e88a7`.
+
+Reviewed source transport candidate:
+https://github.com/Bradley01429/onnxruntime.git.
+The mirror owner reports a pre-outage clone in ONNX issue #8842; this is
+a claim, not an official endorsement. ONNX maintainers warn that third-party
+repositories and binaries are not associated with their project.
+Read-only GitHub API checks on 2026-11-30 found:
+- Exact commit and v1.30.0 tag agree with the independently published pin.
+- GitHub reports commit signature verified=true, reason=valid.
+- Commit tree `6b84a1b42d42b515460b1d502fe6d30b9b2964f8` and VERSION_NUMBER 1.30.0.
+- Pinned .gitmodules uses the original HTTPS upstream repositories.
+- All three top-level gitlink commits were found in those original upstreams:
+  onnx/onnx `2bb50465112feca9003e1ed654d77f01ff1415ca`,
+  google/libprotobuf-mutator `7a2ed51a6b682a83e345ff49fc4cfd7ca47550db`,
+  emscripten-core/emsdk `c0bb220cb6e6f4e0fabb6f6db9efd53390ef5e56`.
+
+Use this specific, reviewed source transport candidate only in read-only-permission
+PR portable smoke, with the official source first and explicit repository
+variable taking precedence. No third-party prebuilt binaries are consumed.
+Check the exact pinned commit, root tree, version, clean tracked worktree and
+recursive submodules before native build. Use an isolated smoke cache namespace
+so the temporary qualification route does not seed the release cache.
+All build flags, platform coverage, package smoke and regression checks remain
+required. Remove the temporary PR fallback when official source is available.
+The release workflow still requires the explicit maintainer-approved mirror
+variable when upstream is unavailable; no repository variable or publication
+authorization is changed here.
+
+Limitations: local Git transport remains DNS-blocked, so actual mirror fetch,
+recursive checkout and native build have not yet been demonstrated. The mirror
+is not official; API signature/commit checks are evidence of the pinned
+source identity, not a security audit of ONNX or its build-time dependencies.
+PR qualification must pass on the new exact HEAD. Merge/release decision remains
+NO-GO until the outstanding gates and intermittent-failure disposition are met.
