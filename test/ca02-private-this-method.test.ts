@@ -37,7 +37,7 @@ const negative = [
 ].join("\n");
 
 function extract(source: string, language: "typescript" | "javascript" | "tsx" = "typescript") {
-  const result = extractParsedFacts({ source, language, contentHash: "ca02-private-method" });
+  const result = extractParsedFacts({ source, language, contentHash: "ca02-private-method", factsVersion: CURRENT_INDEX_VERSION_DOMAINS.factsVersion, factsSchemaVersion: CURRENT_INDEX_VERSION_DOMAINS.factsSchemaVersion });
   if (result.kind !== "facts") throw result.error;
   assert.equal(result.facts.parseStatus, "complete");
   return result.facts;
