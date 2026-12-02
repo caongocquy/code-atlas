@@ -8,6 +8,7 @@ on:
       - 'test/ca02-evidence-attribution.test.ts'
       - 'test/ca02-arrow-binding-evidence.test.ts'
       - 'test/ca02-private-this-method.test.ts'
+      - 'test/ca02-immutable-arrow-resolution.test.ts'
       - '.github/workflows/ca02-realworld-review.yml'
   workflow_dispatch:
 
@@ -34,6 +35,8 @@ jobs:
         run: node scripts/parser-distribution.mjs prepare --build-missing
       - name: Validate native private method regression
         run: node --import tsx/esm --test test/ca02-private-this-method.test.ts
+      - name: Validate native immutable arrow regression
+        run: node --import tsx/esm --test test/ca02-immutable-arrow-resolution.test.ts
       - name: Checkout pinned public TypeScript repository
         shell: bash
         run: |

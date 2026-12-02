@@ -153,6 +153,7 @@ function isCallFact(value: unknown): boolean {
     && typeof value.calleeText === "string"
     && (value.callerId === undefined || isFactId(value.callerId))
     && (value.scopeId === undefined || isFactId(value.scopeId))
+    && isOptionalFactId(value.immutableArrowBindingId)
     && isRange(value.range);
 }
 

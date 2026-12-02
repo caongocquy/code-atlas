@@ -69,6 +69,8 @@ export type CallSiteFact = {
   calleeText: string;
   callerId?: FactLocalId;
   scopeId?: FactLocalId;
+  /** Parser-proven, initialized const arrow binding for a direct bare call. */
+  immutableArrowBindingId?: FactLocalId;
   range: SourceRangeFact;
 };
 

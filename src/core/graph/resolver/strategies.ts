@@ -131,10 +131,59 @@ function siteNames(input: ResolverInput, site: ResolutionSiteIdentity): readonly
   ];
 }
 
+// The parser proves const initialization, lexical visibility and execution order.
+// Revalidate the exact binding -> declaration assignment -> expression -> arrow
+// symbol identity; never synthesize an arrow target from a name or line alone.
+function resolveImmutableArrowCall(input: ResolverInput, site: ResolutionSiteIdentity): readonly ResolutionCandidate[] {
+  const facts = input.facts;
+  if (facts.parseStatus !== "complete" || facts.parserDiagnostics.length > 0) return [];
+  const call = facts.callSites.find(item => item.localId === site.localId);
+  if (!call?.immutableArrowBindingId || !call.scopeId) return [];
+  const binding = facts.bindingSeeds.find(item => item.localId === call.immutableArrowBindingId);
+  if (!binding?.ownerId || binding.bindingKind !== "local" || binding.name !== call.calleeText) return [];
+  const scopes = new Map(facts.containmentScopes.map(scope => [scope.localId, scope]));
+  const ownerScope = scopes.get(binding.ownerId);
+  const callerScope = scopes.get(call.scopeId);
+  if (!ownerScope || !callerScope || (callerScope.localId !== ownerScope.localId
+    && (callerScope.kind !== "arrow_function" || callerScope.parentId !== ownerScope.localId))) return [];
+  if (facts.bindingSeeds.filter(item => item.ownerId === binding.ownerId && item.name === binding.name).length !== 1
+    || (callerScope.localId !== ownerScope.localId && facts.bindingSeeds.some(item => item.ownerId === callerScope.localId && item.name === binding.name))) return [];
+  const assignments = facts.assignments.filter(item => item.targetId === binding.localId);
+  if (assignments.length !== 1 || assignments[0]!.assignmentKind !== "declaration") return [];
+  const assignment = assignments[0]!;
+  const expression = facts.expressions.find(item => item.localId === assignment.sourceExpressionId && item.ownerScopeId === binding.ownerId);
+  if (!expression) return [];
+  const before = callerScope.localId === ownerScope.localId ? call.range : callerScope.range;
+  if (assignment.range.endColumn === undefined || before.startColumn === undefined
+    || assignment.range.endLine > before.startLine
+    || (assignment.range.endLine === before.startLine && assignment.range.endColumn > before.startColumn)) return [];
+  const sameRange = (a: typeof expression.range, b: typeof expression.range) =>
+    a.startLine === b.startLine && a.endLine === b.endLine && a.startColumn !== undefined && a.endColumn !== undefined
+    && a.startColumn === b.startColumn && a.endColumn === b.endColumn;
+  const arrows = facts.containmentScopes.filter(scope => scope.kind === "arrow_function" && scope.parentId === binding.ownerId
+    && sameRange(scope.range, expression.range));
+  if (arrows.length !== 1) return [];
+  const targets = facts.symbols.filter(symbol => symbol.kind === "function" && symbol.scopeId === arrows[0]!.localId
+    && sameRange(symbol.range, expression.range) && !!symbol.declaredQualifiedName);
+  if (targets.length !== 1) return [];
+  const target = targets[0]!;
+  const callEvidence = input.evidence.calls.filter(item => sameSourceUnit(item.sourceUnit, site.sourceUnit) && item.site.localId === site.localId);
+  const bindingEvidence = input.evidence.bindings.filter(item => sameSourceUnit(item.sourceUnit, site.sourceUnit) && item.bindingId === binding.localId);
+  const assignmentEvidence = input.evidence.assignments.filter(item => sameSourceUnit(item.sourceUnit, site.sourceUnit) && item.targetBindingId === binding.localId
+    && item.sourceExpression?.localId === expression.localId);
+  if (callEvidence.length !== 1 || bindingEvidence.length !== 1 || assignmentEvidence.length !== 1) return [];
+  // Preserve callsite-only graph provenance: declaration ranges are not calls.
+  // The binding and assignment evidence above certify the persisted fact chain.
+  return [{ target: { repositoryId: site.sourceUnit.repositoryId, relativePath: site.sourceUnit.relativePath,
+    language: site.sourceUnit.language, kind: target.kind, qualifiedName: target.declaredQualifiedName!, discriminator: target.localId },
+    strategy: "lexical-local", confidence: "strong", evidenceIds: [callEvidence[0]!.evidenceId] }];
+}
+
 function resolveScopedBareCall(input: ResolverInput, site: ResolutionSiteIdentity): readonly ResolutionCandidate[] {
   if (!["javascript", "typescript", "tsx"].includes(input.facts.language)) return [];
   const call = input.facts.callSites.find((item) => item.localId === site.localId);
   if (!call?.scopeId || !/^[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]*$/u.test(call.calleeText)) return [];
+  if (call.immutableArrowBindingId) return resolveImmutableArrowCall(input, site);
 
   const scopes = new Map(input.facts.containmentScopes.map((scope) => [scope.localId, scope]));
   const callEvidence = input.evidence.calls.filter((item) =>

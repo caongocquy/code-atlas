@@ -85,6 +85,88 @@ function sameSourceRange(left: SourceRangeFact, right: SourceRangeFact): boolean
     && left.startColumn === right.startColumn && left.endColumn === right.endColumn;
 }
 
+// Restrict proof to sequential statements in a program or direct callable body.
+// A sibling const arrow is created only after the target declaration executes.
+function sameNode(a: Parser.SyntaxNode | null | undefined, b: Parser.SyntaxNode | null | undefined): boolean {
+  return !!a && !!b && a.type === b.type && a.startIndex === b.startIndex && a.endIndex === b.endIndex;
+}
+function sequentialContainer(node: Parser.SyntaxNode | null | undefined): node is Parser.SyntaxNode {
+  if (!node) return false;
+  if (node.type === "program") return true;
+  const parent = node.parent;
+  return node.type === "statement_block" && !!parent
+    && ["function_declaration", "function_expression", "arrow_function", "method_definition"].includes(parent.type)
+    && sameNode(parent.childForFieldName("body"), node);
+}
+function directConstArrow(node: Parser.SyntaxNode) {
+  const declaration = node.parent;
+  const name = node.childForFieldName("name"), value = node.childForFieldName("value");
+  if (node.type !== "variable_declarator" || declaration?.type !== "lexical_declaration"
+    || !declaration.children.some(child => child.type === "const")
+    || name?.type !== "identifier" || name.text.includes("\\") || value?.type !== "arrow_function") return undefined;
+  const statement = declaration.parent?.type === "export_statement" ? declaration.parent : declaration;
+  const container = statement.parent;
+  return sequentialContainer(container) ? { name: name.text, statement, container, value } : undefined;
+}
+const containerKey = (node: Parser.SyntaxNode) => `${node.type}:${node.startIndex}:${node.endIndex}`;
+type ConstArrowDeclaration = { bindingId: FactLocalId; statementEnd: number };
+
+// A whole-arrow scan conservatively rejects any possible shadowing (including
+// destructuring, parameters and hoisted var), escaped identifiers or direct eval.
+// Ordinary references other than direct calls are also deliberately excluded.
+function arrowHasUncertainBinding(arrow: Parser.SyntaxNode, name: string): boolean {
+  const pending = [arrow];
+  while (pending.length) {
+    const node = pending.pop()!;
+    if (node.type === "with_statement") return true;
+    if (node.type.includes("identifier")) {
+      if (node.text.includes("\\") || node.text === "eval") return true;
+      if (node.text === name && !(node.parent?.type === "call_expression"
+        && sameNode(node.parent.childForFieldName("function"), node))) return true;
+    }
+    pending.push(...node.namedChildren);
+  }
+  return false;
+}
+
+function immutableArrowCallBinding(
+  call: Parser.SyntaxNode,
+  declarations: ReadonlyMap<string, ReadonlyMap<string, readonly ConstArrowDeclaration[]>>,
+  shadowCache: Map<string, boolean>,
+): FactLocalId | undefined {
+  const callee = call.childForFieldName("function");
+  if (callee?.type !== "identifier" || callee.text.includes("\\")
+    || call.children.some(child => child.type === "optional_chain" || child.type === "?.")) return undefined;
+  const parent = call.parent;
+  // Only direct expression/return statements or a concise arrow body are eligible.
+  const statement = parent && ["expression_statement", "return_statement"].includes(parent.type) ? parent : undefined;
+  if (statement && !sameNode(statement.namedChildren.find(child => child.type !== "comment"), call)) return undefined;
+  const body = statement?.parent;
+  const arrow = body?.type === "statement_block" && body.parent?.type === "arrow_function"
+    && sameNode(body.parent.childForFieldName("body"), body) ? body.parent
+    : parent?.type === "arrow_function" && sameNode(parent.childForFieldName("body"), call) ? parent : undefined;
+  const lookup = (container: Parser.SyntaxNode, before: number) => {
+    const matches = declarations.get(containerKey(container))?.get(callee.text) ?? [];
+    return matches.length === 1 && matches[0]!.statementEnd <= before ? matches[0]!.bindingId : undefined;
+  };
+  if (statement && sequentialContainer(body)) {
+    const direct = lookup(body, statement.startIndex);
+    if (direct) return direct;
+  }
+  if (!arrow) return undefined;
+  const outer = arrow.parent && directConstArrow(arrow.parent);
+  if (!outer || !sameNode(outer.value, arrow)) return undefined;
+  const target = lookup(outer.container, outer.statement.startIndex);
+  if (!target) return undefined;
+  const key = `${containerKey(arrow)}:${callee.text}`;
+  let uncertain = shadowCache.get(key);
+  if (uncertain === undefined) {
+    uncertain = arrowHasUncertainBinding(arrow, callee.text);
+    shadowCache.set(key, uncertain);
+  }
+  return uncertain ? undefined : target;
+}
+
 function extractEcmascriptTreeFacts(parsed: ParsedSource | undefined, input: LanguageFactExtractorInput): FactExtractionOutcome {
   try {
     if (!parsed) return { kind: "infrastructure_failure", error: new Error(`Unable to parse ${input.language} source`) };
@@ -98,6 +180,8 @@ function extractEcmascriptTreeFacts(parsed: ParsedSource | undefined, input: Lan
     const scopeStack: FactLocalId[] = [], callableStack: ParsedSymbolFact[] = [];
     const syntax = createObjectiveSyntaxCollector();
     const expressionIds = new WeakMap<Parser.SyntaxNode, FactLocalId>();
+    const constArrows = new Map<string, Map<string, ConstArrowDeclaration[]>>();
+    const arrowShadowCache = new Map<string, boolean>();
     const handledAnnotations = new Set<string>();
     const annotationKey = (node: Parser.SyntaxNode) => `${node.type}:${node.startIndex}:${node.endIndex}`;
     let sequence = 0;
@@ -263,6 +347,15 @@ function extractEcmascriptTreeFacts(parsed: ParsedSource | undefined, input: Lan
         if (!target) continue;
         const binding = { localId: next("binding"), name: target.text, bindingKind: "local", ownerId: scopeStack.at(-1), range: range(target) };
         bindingSeeds.push(binding);
+        const immutable = directConstArrow(declarator);
+        if (immutable) {
+          const key = containerKey(immutable.container);
+          let byName = constArrows.get(key);
+          if (!byName) { byName = new Map(); constArrows.set(key, byName); }
+          const candidates = byName.get(immutable.name) ?? [];
+          candidates.push({ bindingId: binding.localId, statementEnd: immutable.statement.endIndex });
+          byName.set(immutable.name, candidates);
+        }
         const annotation = declarator.namedChildren.find((child) => child.type === "type_annotation");
         if (annotation) {
           declaredTypeAnnotations.push({ localId: next("type"), ownerId: binding.localId, text: annotation.text.replace(/^:\s*/, ""), range: range(annotation) });
@@ -307,7 +400,9 @@ function extractEcmascriptTreeFacts(parsed: ParsedSource | undefined, input: Lan
       }
       if (node.type === "call_expression") {
         const callee = node.childForFieldName("function");
-        callSites.push({ localId: next("call"), calleeText: callee?.text ?? node.text, callerId: callableStack.at(-1)?.localId, scopeId: scopeStack.at(-1), range: range(node) });
+        const immutableArrowBindingId = immutableArrowCallBinding(node, constArrows, arrowShadowCache);
+        callSites.push({ localId: next("call"), calleeText: callee?.text ?? node.text, callerId: callableStack.at(-1)?.localId, scopeId: scopeStack.at(-1), range: range(node),
+          ...(immutableArrowBindingId ? { immutableArrowBindingId } : {}) });
         expressionFor(node, "call");
       }
       if (node.type === "return_statement") {
