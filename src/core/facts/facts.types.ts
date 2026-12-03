@@ -69,6 +69,8 @@ export type CallSiteFact = {
   calleeText: string;
   callerId?: FactLocalId;
   scopeId?: FactLocalId;
+  /** Parser-proven, initialized const arrow binding for a direct bare call. */
+  immutableArrowBindingId?: FactLocalId;
   range: SourceRangeFact;
 };
 
@@ -104,6 +106,8 @@ export type MemberFact = {
   memberName: string;
   memberKind: "field" | "method" | "property";
   access: "instance" | "static" | "extension";
+  /** Parser-proven direct call of an ordinary private instance method on this. */
+  privateThisMethod?: { ownerScopeId: FactLocalId; declarationRange: SourceRangeFact };
   range: SourceRangeFact;
 };
 

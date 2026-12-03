@@ -71,6 +71,27 @@ export function normalizeEcmascriptFacts(facts: ParsedFactsBlob, context: Adapte
   const expressions = new Map(facts.expressions.map((item) => [item.localId, item]));
   for (const item of facts.members) {
     const receiver = item.receiverId ? expressions.get(item.receiverId) : undefined;
+    if (receiver?.text === "this" && item.privateThisMethod && facts.parseStatus === "complete" && facts.parserDiagnostics.length === 0) {
+      const proof = item.privateThisMethod;
+      const callerScope = receiver.ownerScopeId ? scopes.get(receiver.ownerScopeId) : undefined;
+      const ownerScope = scopes.get(proof.ownerScopeId);
+      const owners = facts.symbols.filter(symbol => symbol.kind === "class" && symbol.scopeId === proof.ownerScopeId);
+      const matches = facts.symbols.filter(symbol => symbol.kind === "method" && symbol.name === item.memberName
+        && symbol.scopeId && scopes.get(symbol.scopeId)?.parentId === proof.ownerScopeId);
+      const target = matches.length === 1 ? matches[0] : undefined;
+      const declaration = proof.declarationRange;
+      if (item.access === "instance" && item.memberKind === "method" && item.memberName.startsWith("#")
+        && callerScope?.kind === "method_definition" && callerScope.parentId === proof.ownerScopeId
+        && ownerScope?.kind === "class_declaration" && owners.length === 1 && target
+        && declaration.startColumn !== undefined && declaration.endColumn !== undefined
+        && target.range.startLine === declaration.startLine && target.range.endLine === declaration.endLine
+        && target.range.startColumn === declaration.startColumn && target.range.endColumn === declaration.endColumn) {
+        result.members = [...result.members, { ...base("member", item.localId, item.range), kind: "member",
+          ownerType: { kind: "known", symbol: symbols.get(owners[0]!.localId)! },
+          memberName: item.memberName, member: symbols.get(target.localId)!, access: item.access }];
+        continue;
+      }
+    }
     const receiverBinding = receiver ? findBinding(receiver.text, receiver.ownerScopeId) : undefined;
     const ownerType = receiverBinding ? typeByBinding.get(receiverBinding.localId) : undefined;
     const ownerSymbol = ownerType?.kind === "known" ? facts.symbols.find((symbol) => symbols.get(symbol.localId) === ownerType.symbol) : undefined;

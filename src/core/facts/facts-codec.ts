@@ -153,6 +153,7 @@ function isCallFact(value: unknown): boolean {
     && typeof value.calleeText === "string"
     && (value.callerId === undefined || isFactId(value.callerId))
     && (value.scopeId === undefined || isFactId(value.scopeId))
+    && isOptionalFactId(value.immutableArrowBindingId)
     && isRange(value.range);
 }
 
@@ -208,6 +209,9 @@ function isMemberFact(value: unknown): boolean {
     && MEMBER_KINDS.has(value.memberKind)
     && typeof value.access === "string"
     && MEMBER_ACCESS.has(value.access)
+    && (value.privateThisMethod === undefined || (isRecord(value.privateThisMethod)
+      && isFactId(value.privateThisMethod.ownerScopeId)
+      && isRange(value.privateThisMethod.declarationRange)))
     && isRange(value.range);
 }
 

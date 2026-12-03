@@ -181,3 +181,23 @@ test("real Java and Kotlin fixtures exercise the full floor deterministically", 
   assert.equal(jvmWarm.usedSourceSemanticFallback, false);
   assert.equal(jvmCold.floorPassed, true);
 });
+
+test("Kotlin keeps extension receivers separate from explicit return types", () => {
+  const source = [
+    "fun ordinary(): Result = Result()",
+    "fun Context.extended(): Result = Result()",
+    "fun Context.inferred() = Result()",
+  ].join("\n");
+  const outcome = extractKotlinFacts(input("kotlin", source));
+  assert.ok(outcome.kind === "facts");
+  const { facts } = outcome;
+  assert.equal(facts.parseStatus, "complete");
+  const names = new Map(facts.symbols.map(({ localId, name }) => [localId, name]));
+  assert.deepEqual(facts.returns.map(({ ownerSymbolId, typeText }) => [names.get(ownerSymbolId), typeText]), [
+    ["ordinary", "Result"], ["extended", "Result"],
+  ]);
+  assert.deepEqual(facts.implementations.map(({ subjectId, targetName, relationKind }) =>
+    [names.get(subjectId), targetName, relationKind]), [
+    ["extended", "Context", "extension"], ["inferred", "Context", "extension"],
+  ]);
+});
