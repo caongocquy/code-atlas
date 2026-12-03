@@ -326,9 +326,8 @@ function extractEcmascriptTreeFacts(parsed: ParsedSource | undefined, input: Lan
       if (callable) {
         syntax.linkOwner(node, callable.localId);
         if (node.type === "class_declaration" || node.type === "method_definition") {
-          const siblings = node.parent?.namedChildren ?? [];
-          for (let index = siblings.indexOf(node) - 1; index >= 0 && siblings[index]?.type === "decorator"; index -= 1) {
-            syntax.linkOwner(siblings[index]!, callable.localId);
+          for (let sibling = node.previousNamedSibling; sibling?.type === "decorator"; sibling = sibling.previousNamedSibling) {
+            syntax.linkOwner(sibling, callable.localId);
           }
         }
       }
