@@ -231,10 +231,3 @@ is not official; API signature/commit checks are evidence of the pinned
 source identity, not a security audit of ONNX or its build-time dependencies.
 PR qualification must pass on the new exact HEAD. Merge/release decision remains
 NO-GO until the outstanding gates and intermittent-failure disposition are met.
-
-### Post-PR #42 integration-target requalification (2026-11-30)
-
-Maintainer authorized continuing on exact current master `e36d47ceeed2c617d3a5417d5a8ec65f9570b582`.
-Diagnostic candidate `fe29a0df4c840b72d1e8c4046819186f668e25de`, [run 46372293780](https://github.com/caongocquy/code-atlas/actions/runs/46372293780), artifact 15354933447, Linux x64 Node 22.23.3: baseline 1584 tests / 1581 pass / 3 skip; candidate 1592 tests / 1589 pass / 3 skip. Both strict green, raw differential PASS; zero new/changed failures, missing identities, new skips or cancellations. No migration was needed.
-
-The integration matrix now pins this exact SHA in the checkout, PR-base guard and explicit legacy parity option. All eight cells must pass the original raw comparator with both full suites strict green, focused contracts, complete legacy payload parity and packed MCP smoke. Comparator, runner and reporter sources must match the base. The old source-bound migration manifests remain historical evidence and are not applied to the new comparison. The default legacy parity target, v1.7.0 protected attestation and frozen comparator remain unchanged. No Policy B waiver, release, merge or independent attestation authorization. Matrix evidence is pending on the new candidate.
