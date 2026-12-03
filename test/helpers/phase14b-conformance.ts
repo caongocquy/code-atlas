@@ -429,6 +429,9 @@ function monotonicMillis(): number {
 
 async function runParallelWorker(data: ParallelWorkerData): Promise<void> {
   const barrier = new Int32Array(data.barrier);
+  // Measure the in-flight job from arrival. A woken worker can be
+  // rescheduled after its peer has already finished resolving the fixture.
+  const startedAt = monotonicMillis();
   const count = Atomics.add(barrier, 0, 1) + 1;
   Atomics.notify(barrier, 0);
   if (count < 2) {
@@ -439,7 +442,6 @@ async function runParallelWorker(data: ParallelWorkerData): Promise<void> {
       Atomics.wait(barrier, 0, 1, remaining);
     }
   }
-  const startedAt = monotonicMillis();
   const result = await runPhase14bFixture(data.language, { memoMode: "cold", parallel: false });
   const message: ParallelWorkerMessage = { kind: "result", language: data.language, startedAt, finishedAt: monotonicMillis(), projection: fixtureProjection(result) };
   parentPort?.postMessage(message);
