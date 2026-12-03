@@ -5,17 +5,16 @@ import { scoreAdjudicatedSites } from "../eval/ca02/score-realworld-review.js";
 const target = (to: string) => ({ to, targetFile: "src/index.ts" });
 const reviewed = (id: string, status: "resolved" | "unresolved" | "external" | "ambiguous", expectedTargets: ReturnType<typeof target>[], predictedTargets: ReturnType<typeof target>[]) => ({
   id, predictedTargets, predictionsAttributable: true,
-  review: { status, expectedTargets, reviewer: "Independent Reviewer", notes: "Checked source and symbol ownership" },
+  review: { status, expectedTargets, reviewer: "Reviewer", notes: "Verified ownership" },
 });
 
 test("CA-02 cannot report accuracy from unreviewed real-world predictions", () => {
-  const unreviewed = [{
-    id: "pending", predictionsAttributable: true, predictedTargets: [target("known")],
+  const sites = [{
+    id: "p", predictionsAttributable: true, predictedTargets: [target("x")],
     review: { status: "pending" as const, expectedTargets: null, reviewer: null, notes: null },
   }];
-  const result = scoreAdjudicatedSites(unreviewed);
-  assert.equal(result.status, "review_required");
-  assert.equal(result.metrics, null);
+  const score = scoreAdjudicatedSites(sites);
+  assert.deepEqual([score.status, score.metrics], ["review_required", null]);
 });
 
 test("CA-02 scores TP, FP and FN by full file-qualified targets", () => {
