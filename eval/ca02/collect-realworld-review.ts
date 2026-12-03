@@ -25,6 +25,7 @@ type ReviewItem = {
   column: number;
   calleeText: string;
   sourceExcerpt: string;
+  predictionsAttributable: boolean;
   predictedTargets: CallEvidence[];
   review: { status: "pending"; expectedTargets: null; reviewer: null; notes: null };
 };
@@ -135,11 +136,13 @@ for (const edge of graph.edges.filter((item) => item.type === "calls")) {
 const byLine = countCallsitesByLine(sites);
 const entries: ReviewItem[] = sites.map((site) => {
   const key = lineKey(site);
+  const predictionsAttributable = byLine.get(key) === 1;
   return {
     id: sha256([site.file, site.line, site.column, site.calleeText].join("|")).slice(0, 20),
     ...site,
     // Line-level provenance is ambiguous with multiple callsites per line.
-    predictedTargets: (byLine.get(key) ?? 0) === 1
+    predictionsAttributable,
+    predictedTargets: predictionsAttributable
       ? [...new Map((predictions.get(key) ?? []).map((candidate) => [JSON.stringify(candidate), candidate])).values()]
         .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))
       : [],
@@ -150,7 +153,7 @@ const lineEvidenceCoverage = summarizeLineEvidence(byLine, predictions.keys());
 const graphCalls = graph.edges.filter((edge) => edge.type === "calls");
 const graphEvidenceCount = graphCalls.reduce((count, edge) => count + (edge.resolution?.evidence.length ?? 0), 0);
 const packet = {
-  schemaVersion: "ca02-realworld-review-v1",
+  schemaVersion: "ca02-realworld-review-v2",
   provenance: { sourceRepository, commitSha, includedFiles: accepted, extractor: "Code Atlas HEAD" },
   summary: {
     fileCount: accepted.length,

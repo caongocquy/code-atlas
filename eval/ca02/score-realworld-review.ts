@@ -12,6 +12,7 @@ type Review = {
     reviewer: string | null;
     notes: string | null;
   };
+  predictionsAttributable: boolean;
   predictedTargets: Candidate[];
 };
 
@@ -44,6 +45,9 @@ export function scoreAdjudicatedSites(sites: Review[]): Adjudication {
     assert.ok(site && typeof site.id === "string" && site.id.trim() && !ids.has(site.id), "Each review item needs a unique ID");
     ids.add(site.id);
     validateTargets(site.predictedTargets, "Predicted targets");
+    assert.equal(typeof site.predictionsAttributable, "boolean", "Each callsite needs explicit prediction attribution");
+    assert.ok(site.predictionsAttributable || site.predictedTargets.length === 0,
+      "Unattributable callsite must not claim predicted targets");
     assert.ok(site.review && ["pending", "resolved", "unresolved", "external", "ambiguous"].includes(site.review.status),
       "Unsupported review status");
     if (site.review.status === "pending") {
@@ -65,7 +69,10 @@ export function scoreAdjudicatedSites(sites: Review[]): Adjudication {
   }
   let tp = 0, fp = 0, fn = 0, excluded = 0;
   for (const site of sites) {
-    if (site.review.status === "external" || site.review.status === "ambiguous") { excluded++; continue; }
+    if (!site.predictionsAttributable || site.review.status === "external" || site.review.status === "ambiguous") {
+      excluded++;
+      continue;
+    }
     const expected = new Set((site.review.expectedTargets ?? []).map(targetKey));
     const predicted = new Set(site.predictedTargets.map(targetKey));
     for (const key of predicted) if (expected.has(key)) tp++; else fp++;
@@ -85,7 +92,7 @@ if (process.argv[1] && /score-realworld-review\.(?:ts|js)$/.test(process.argv[1]
   const outputIndex = process.argv.indexOf("--output");
   assert.ok(inputIndex > -1 && outputIndex > -1, "Usage: --input packet.json --output score.json");
   const packet = JSON.parse(await readFile(process.argv[inputIndex + 1]!, "utf8"));
-  assert.equal(packet.schemaVersion, "ca02-realworld-review-v1");
+  assert.equal(packet.schemaVersion, "ca02-realworld-review-v2", "Recollect packets that lack callsite attribution metadata");
   const scored = scoreAdjudicatedSites(packet.sites);
   const result = { ...scored, selection: packet.selection ?? { method: "full_census", populationCallsites: packet.sites.length } };
   await writeFile(path.resolve(process.argv[outputIndex + 1]!), JSON.stringify(result, null, 2) + "\n");
