@@ -122,6 +122,12 @@ jobs:
         run: |
           corepack enable
           corepack prepare pnpm@11.22.0 --activate
+          # TS 7 locates its bundled lib files relative to the native executable.
+          # Avoid a content-store executable path on Windows; keep locked package bytes.
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            pnpm config set --location=global packageImportMethod copy
+            test "$(pnpm config get packageImportMethod)" = "copy"
+          fi
           pnpm install --frozen-lockfile
           pnpm build
           node --import tsx/esm --input-type=module -e 'for (const entry of ["./src/core/graph/parsers/native-runtime.ts", "./dist/core/graph/parsers/native-runtime.js"]) { const parsers = await import(entry); if (!parsers.ParserRuntime || !parsers.TypeScript || !parsers.Dart) throw new Error(`Parser runtime did not resolve from ${entry}`); }'
