@@ -135,3 +135,46 @@ test("CA-02 incremental const-to-let edit removes the arrow edge and agrees with
     await rm(clean, { recursive: true, force: true });
   }
 });
+
+test("CA-02 preserves the nearest initialized arrow when a sibling arrow declares a local shadow", async () => {
+  const source = [
+    "const target = () => 1;",
+    "const caller = () => {",
+    "  const target = () => 2;",
+    "  return target();",
+    "};",
+  ].join("\n");
+  for (const language of ["typescript", "javascript", "tsx"] as const) {
+    const facts = extract(source, language);
+    const call = facts.callSites.find(item => item.calleeText === "target");
+    const local = facts.bindingSeeds.find(item => item.name === "target" && item.range.startLine === 3);
+    assert.ok(local);
+    assert.equal(call?.immutableArrowBindingId, local.localId);
+  }
+  const root = await fixture(source);
+  try {
+    assert.equal((await indexRepository(root, { skipGit: true })).kind, "published");
+    assert.deepEqual(calls(root), [{
+      from: "arrow_function@" + source.indexOf("() => {"),
+      to: "arrow_function@" + source.indexOf("() => 2"),
+      strategy: "lexical-local", line: 4, version: CURRENT_INDEX_VERSION_DOMAINS.resolutionVersion,
+    }]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("CA-02 withholds outer const-arrow proof across unmodeled lexical boundaries", () => {
+  for (const language of ["typescript", "javascript", "tsx"] as const) {
+    for (const source of [
+      "const target = () => 1; const caller = () => { target(); const target = () => 2; };",
+      "const target = () => 1; const caller = () => { function target() {} target(); };",
+      "const target = () => 1; const caller = () => { try {} catch (target) { target(); } };",
+      "const target = () => 1; const caller = () => { for (const target of []) { target(); } };",
+      "const target = () => 1; const caller = () => { return function () { target(); }; };",
+      "const target = () => 1; const caller = () => { switch (1) { case 1: target(); break; } };",
+      "const target = () => 1; const caller = (value = target()) => value;",
+    ]) {
+      const facts = extract(source, language);
+      assert.equal(facts.callSites.filter(call => call.immutableArrowBindingId).length, 0, source);
+    }
+  }
+});

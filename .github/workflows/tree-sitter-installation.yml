@@ -461,6 +461,12 @@ jobs:
               sleep "$((attempt * 10))"
             done
           }
+          # TS 7 locates its bundled lib files relative to the native executable.
+          # Avoid a content-store executable path on Windows; keep locked package bytes.
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            pnpm config set --location=global packageImportMethod copy
+            test "$(pnpm config get packageImportMethod)" = "copy"
+          fi
           install_locked
           pnpm build
           pnpm exec tsc --noEmit
