@@ -72,7 +72,7 @@ test("CA-02 resolves same-name lexical shadowing to distinct scoped targets", as
 test("CA-02 does not invent bare calls for parameter shadow, duplicate declarations or missing targets", async () => {
   for (const [label, source] of [
     ["parameter shadow", "function target() {} function outer(target: () => void) { target(); }"],
-    ["local binding shadow", "function target() {} function outer() { let target = () => 1; target(); }"],
+    ["mutable binding shadow", "function target() {} function outer() { let target = () => 1; target(); }"],
     ["unbound name", "function outer() { missing(); }"],
     ["ambiguous same-scope", "function target() {} function target() {} function outer() { target(); }"],
   ] as const) {
