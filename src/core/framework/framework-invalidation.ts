@@ -20,6 +20,24 @@ export interface FrameworkInvalidationPlan {
 
 const sorted = (values: Iterable<string>): string[] => [...new Set(values)].sort();
 
+/** Refresh old Next route outputs once; they did not record root package evidence. */
+export function legacyNextRouteOwners(snapshot: FrameworkSnapshot | undefined): string[] {
+  if (!snapshot) return [];
+  const packageKey = snapshot.config.find((item) => item.kind === "package" && item.relativePath === "package.json" && item.complete)?.inputKey;
+  const owners = new Set<string>();
+  for (const outputs of [snapshot.entities, snapshot.relationships]) {
+    for (const { provenance } of outputs) {
+      if (provenance.framework !== "next" || provenance.adapterId !== "react-next" || provenance.strategy !== "next-route-convention") continue;
+      if (packageKey && provenance.refs.some((ref) => ref.relativePath === "package.json" && ref.inputKey === packageKey)) continue;
+      for (const ref of provenance.refs) {
+        if (ref.inputKey === `facts:${ref.relativePath}`) owners.add(ref.relativePath);
+      }
+    }
+  }
+  return sorted(owners);
+}
+
+
 export function planFrameworkInvalidation(input: FrameworkInvalidationInput): FrameworkInvalidationPlan {
   const changedPaths = sorted(input.paths);
   const paths = sorted(input.allPaths);

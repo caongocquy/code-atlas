@@ -294,6 +294,15 @@ export function canonicalizeNextRoute(input: FrameworkCanonicalRoute): Framework
   catch { return { kind: "unresolved", code: "framework_construct_unsupported", reason: "route identity is not canonical" }; }
 }
 
+function rootNextPackage(config: readonly FrameworkConfigFact[]): FrameworkConfigFact | undefined {
+  return config.find((item) => item.kind === "package" && item.relativePath === "package.json" && item.complete
+    && ["dependencies", "devDependencies"].some((field) => {
+      const dependencies = record(item.values[field]);
+      const version = dependencies && Object.hasOwn(dependencies, "next") ? dependencies.next : undefined;
+      return typeof version === "string" && version.trim().length > 0 && !version.trim().startsWith("npm:");
+    }));
+}
+
 function detect(ctx: Parameters<FrameworkSemanticAdapter["detect"]>[0]): readonly DetectionResult[] {
   const config = ctx.config.filter((item) => item.kind === "package");
   const configured = config.some((item) => Object.keys(item.values).some((key) => key === "next" || key === "react"));
@@ -309,6 +318,7 @@ function detect(ctx: Parameters<FrameworkSemanticAdapter["detect"]>[0]): readonl
 function analyze(ctx: FrameworkAnalysisContext): { evidence: readonly FrameworkEvidence[]; dependencies: readonly { framework: "react" | "next"; scope: string; ownerPath: string; inputKeys: readonly string[]; lookupKeys: readonly string[]; complete: boolean }[] } {
   const evidence: FrameworkEvidence[] = [];
   const dependencies = [] as { framework: "react" | "next"; scope: string; ownerPath: string; inputKeys: readonly string[]; lookupKeys: readonly string[]; complete: boolean }[];
+  const nextPackage = rootNextPackage(ctx.config);
   for (const materialized of ctx.facts) {
     const syntax = materialized.facts.frameworkSyntax;
     if (!syntax) continue;
@@ -363,6 +373,12 @@ function analyze(ctx: FrameworkAnalysisContext): { evidence: readonly FrameworkE
     const routeMatch = /^(?:app|pages)\/(.*)\/(page|layout|route)\.(?:tsx?|jsx?)$/.exec(nextFile)
       ?? /^(?:app|pages)\/(page|layout|route)\.(?:tsx?|jsx?)$/.exec(nextFile);
     if (routeMatch) {
+      // Watch the manifest path even while absent, so adding or deleting it
+      // invalidates otherwise unchanged route files.
+      dependencies.push({ framework: "next", scope: "root", ownerPath: nextFile,
+        inputKeys: [inputKey, "facts:package.json"], lookupKeys: [], complete: syntax.complete });
+    }
+    if (routeMatch && nextPackage) {
       const router = nextFile.startsWith("app/") ? "app" : "pages";
       const fileKind = routeMatch[2] ?? routeMatch[1];
       const routeSegments = (routeMatch[2] ? routeMatch[1] : "").split("/").filter((segment) => !/^\([^)]*\)$/.test(segment));
@@ -370,7 +386,7 @@ function analyze(ctx: FrameworkAnalysisContext): { evidence: readonly FrameworkE
       const kind = fileKind === "layout" ? "layout" as const : "route" as const;
       const canonical = canonicalizeNextRoute({ framework: "next", scope: "root", router, kind, path: routePath === "/" ? "/" : routePath, method: null, conditions: [], owner: kind === "layout" ? nextFile : null });
       if (canonical.kind === "canonical") {
-        const entity = { ref: canonical.ref, displayName: routePath, declarationKey: `route:${nextFile}`, confidence: "exact" as const, refs: refsFor(nextFile, inputKey) };
+        const entity = { ref: canonical.ref, displayName: routePath, declarationKey: `route:${nextFile}`, confidence: "exact" as const, refs: [...refsFor(nextFile, inputKey), ...refsFor(nextPackage.relativePath, nextPackage.inputKey)] };
         const fileNodes = localNodes.filter((node) => node.type === "file").map((node): FrameworkSubjectRef => ({ kind: "language", nodeId: node.id }));
         evidence.push({ evidenceId: `next-route:${nextFile}`, framework: "next", adapterId: "react-next", adapterVersion: "1.0.0", strategy: "next-route-convention", capability: "next.app_routes", relativePath: nextFile, origin: "framework_inferred", confidence: "exact", refs: entity.refs, entities: [entity], applicable: true, supported: true, attempted: true, state: "candidate", outputKind: "relationship", relationKind: "route_binding", sourceCandidates: fileNodes, targetCandidates: [{ kind: "framework", entity: canonical.ref }] });
       }

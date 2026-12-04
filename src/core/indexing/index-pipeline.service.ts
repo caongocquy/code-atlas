@@ -48,7 +48,7 @@ import { createResolutionScope } from "./invalidation-planner.js";
 import type { IndexPipelineOptions, IndexingChanges, IndexRunOutcome, IndexFailure, IndexedSourceUnit, IndexDiagnosticPhase, IndexDiagnosticTimings, PublishedIndexRun } from "./indexing.types.js";
 import { materializeFrameworkConfig, type FrameworkConfigInput } from "../framework/framework-config.js";
 import { analyzeFramework, builtinFrameworkAdapters, detectFrameworks, expandFrameworkAnalyzePaths } from "../framework/framework-registry.js";
-import { planFrameworkInvalidation } from "../framework/framework-invalidation.js";
+import { legacyNextRouteOwners, planFrameworkInvalidation } from "../framework/framework-invalidation.js";
 import type { FrameworkAnalysisContext, FrameworkConfigFact } from "../framework/framework.types.js";
 import { frameworkMaterializationContributions } from "../reliability/reliability-incremental.js";
 import { embeddingProviderIdentity, hasVectorStoreGeneration, semanticGenerationIdentity } from "../semantic/provider-identity.js";
@@ -537,6 +537,7 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
     const graphProvenanceComplete = !activeGraph.edges.some((edge) =>
       ["calls", "references", "extends", "implements"].includes(edge.type) && edge.resolution === undefined);
     const activeFramework = store.loadFramework(repoId);
+    const legacyNextRoutes = legacyNextRouteOwners(activeFramework);
     // Evidence completeness is independent of snapshot usability. Published
     // unsupported constructs stay incomplete and current until an input changes.
     let frameworkCompatible = false;
@@ -558,7 +559,7 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
       && activeSemanticEnabled && !semanticFullRebuild && semanticDirtyPaths.size === 0
       && await options.semanticProviders.embeddingProvider.isAvailable()
       && await options.semanticProviders.vectorStore.isAvailable());
-    if (!forceRebuild && !graphVersionChanged && scipInputsReadable && scipStatusBeforeRun !== "failed"
+    if (legacyNextRoutes.length === 0 && !forceRebuild && !graphVersionChanged && scipInputsReadable && scipStatusBeforeRun !== "failed"
       && previousTerminals !== undefined && terminalDirtyOwners.size === 0
       && manifestInputsCompatible && versionCompatible && semanticCompatible && lexicalDirtyPaths.size === 0
       && changes.addedFiles.length === 0 && changes.changedFiles.length === 0 && changes.deletedFiles.length === 0) {
@@ -848,7 +849,7 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
         .map((file) => `facts:${file}`),
     ]);
     const frameworkInvalidation = planFrameworkInvalidation({
-      paths: [...new Set([...changes.addedFiles, ...changes.changedFiles, ...changes.deletedFiles, ...terminalDirtyOwners])],
+      paths: [...new Set([...changes.addedFiles, ...changes.changedFiles, ...changes.deletedFiles, ...terminalDirtyOwners, ...legacyNextRoutes])],
       allPaths: [...new Set([...currentFiles.keys(), ...changes.deletedFiles])],
       changedInputKeys,
       changedLookupKeys: frameworkChangedLookupKeys(previousFramework, frameworkFacts, changes, previousGraph),
