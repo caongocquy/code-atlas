@@ -395,7 +395,7 @@ jobs:
     permissions:
       contents: read
     env:
-      CA01_BASE: 535b11f4e3ba6252e7a275e73e91373dd5679604
+      CA01_BASE: c2aba29eb786fd163eff780442f822fe7aadcd16
       CA01_PR_BASE: ${{ github.event.pull_request.base.sha }}
       CODE_ATLAS_EVAL_OFFLINE: '1'
     steps:
@@ -408,7 +408,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/checkout@v4
         with:
-          ref: 535b11f4e3ba6252e7a275e73e91373dd5679604
+          ref: c2aba29eb786fd163eff780442f822fe7aadcd16
           path: .release-base
       - uses: actions/setup-node@v4
         with:
