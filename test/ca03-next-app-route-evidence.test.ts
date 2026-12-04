@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
 
 import { indexRepository, syncRepository } from "../src/core/indexing/index-pipeline.service.js";
 import { getRepositoryIdentity } from "../src/core/repository/repository-identity.js";
@@ -74,4 +75,40 @@ test("adding, removing, and deleting the Next manifest agrees with cold indexing
   assert.deepEqual(await publish(root, syncRepository), absent);
   await rm(path.join(root, ".codeatlas"), { recursive: true });
   assert.deepEqual(await publish(root), absent);
+}));
+
+test("sync refreshes legacy route provenance once without changing the certified index version", async () => fixture(async (root) => {
+  await write(root, "package.json", manifest(true));
+  const initial = await indexRepository(root, { skipGit: true });
+  assert.equal(initial.kind, "published");
+  if (initial.kind !== "published") return;
+  const dbPath = path.join(root, ".codeatlas", "atlas.db");
+  const db = new DatabaseSync(dbPath);
+  try {
+    // Recreate the legacy, source-only evidence shape in the test fixture.
+    for (const table of ["generation_framework_entities", "generation_framework_relationships"]) {
+      const rows = db.prepare(`SELECT rowid, payload_json FROM ${table} WHERE generation_id = ?`)
+        .all(initial.generationId) as { rowid: number; payload_json: string }[];
+      const update = db.prepare(`UPDATE ${table} SET payload_json = ? WHERE rowid = ?`);
+      assert.equal(rows.length, 2);
+      for (const row of rows) {
+        const item = JSON.parse(row.payload_json) as { provenance: { refs: { relativePath: string }[] } };
+        item.provenance.refs = item.provenance.refs.filter((ref) => ref.relativePath !== "package.json");
+        update.run(JSON.stringify(item), row.rowid);
+      }
+    }
+  } finally { db.close(); }
+
+  assert.deepEqual(await publish(root, syncRepository), present);
+  const repoId = getRepositoryIdentity(root).id;
+  function snapshot() {
+    const store = new AtlasStore(dbPath);
+    try { return store.loadFramework(repoId); } finally { store.close(); }
+  }
+  const refreshed = snapshot();
+  assert.ok(refreshed);
+  assert.notEqual(refreshed.generationId, initial.generationId);
+  assert.equal(refreshed.frameworkResolutionVersion, "1.7.1");
+  assert.deepEqual(await publish(root, syncRepository), present);
+  assert.equal(snapshot()?.generationId, refreshed.generationId, "next sync should reuse the refreshed generation");
 }));
