@@ -49,7 +49,7 @@ import type { IndexPipelineOptions, IndexingChanges, IndexRunOutcome, IndexFailu
 import { materializeFrameworkConfig, type FrameworkConfigInput } from "../framework/framework-config.js";
 import { analyzeFramework, builtinFrameworkAdapters, detectFrameworks, expandFrameworkAnalyzePaths } from "../framework/framework-registry.js";
 import { legacyNextRouteOwners, planFrameworkInvalidation, untrackedNextConventionOwners } from "../framework/framework-invalidation.js";
-import { nextPagesShapeInput } from "../framework/next-pages-convention.js";
+import { nextPagesShapeInputs } from "../framework/next-pages-convention.js";
 import type { FrameworkAnalysisContext, FrameworkConfigFact } from "../framework/framework.types.js";
 import { frameworkMaterializationContributions } from "../reliability/reliability-incremental.js";
 import { embeddingProviderIdentity, hasVectorStoreGeneration, semanticGenerationIdentity } from "../semantic/provider-identity.js";
@@ -842,7 +842,7 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
     const changedConfigPaths = new Set([...changes.addedFiles, ...changes.changedFiles, ...changes.deletedFiles].filter((file) => frameworkConfig.some((item) => item.relativePath === file) || previousFramework?.config.some((item) => item.relativePath === file)));
     const changedInputKeys = new Set([
       ...[...changes.addedFiles, ...changes.changedFiles, ...changes.deletedFiles]
-        .flatMap((file) => { const key = nextPagesShapeInput(file); return key ? [key] : []; }),
+        .flatMap(nextPagesShapeInputs),
       ...(previousFramework?.config ?? []).filter((item) => changedConfigPaths.has(item.relativePath)).map((item) => item.inputKey),
       ...frameworkConfig.filter((item) => changedConfigPaths.has(item.relativePath)).map((item) => item.inputKey),
       // Framework dependencies also reference consulted facts from other files.

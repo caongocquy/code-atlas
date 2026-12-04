@@ -62,6 +62,7 @@ test("Pages Router dynamic matching excludes framework wrappers, API files, and 
   await write(repo, "pages/api/page.ts", "export default function Handler() {}");
   await write(repo, "pages/blog/[slug]/page.tsx", page);
   await write(repo, "pages/wrong/[slug].tsx", "export function NamedOnly() { return <div />; }");
+  await write(repo, "pages/data/[slug].tsx", "const metadata = 5; export default metadata;");
   await write(repo, "package.json", JSON.stringify({ dependencies: { react: "19.0.0" } }));
   assert.deepEqual(await routeBindings(repo), []);
   await write(repo, "package.json", manifest);
@@ -111,4 +112,38 @@ test("competing dynamic filenames are not guessed and invalidate each other on a
   const alternateExtension = "pages/blog/[slug].jsx";
   await write(repo, alternateExtension, page);
   assert.deepEqual(await routeBindings(repo, syncRepository), []);
+}));
+
+test("directory-index and descendant routes cannot hide conflicts with a dynamic filename", async () => fixture(async (repo) => {
+  await write(repo, "package.json", manifest);
+  await write(repo, dynamicFile, page);
+  assert.deepEqual(await routeBindings(repo), [dynamicRoute]);
+  await write(repo, "pages/blog/[id]/index.tsx", page);
+  assert.deepEqual(await routeBindings(repo, syncRepository), []);
+  await rm(path.join(repo, "pages/blog/[id]/index.tsx"));
+  await write(repo, "pages/blog/[slug]/comments.tsx", page);
+  assert.deepEqual(await routeBindings(repo, syncRepository), [dynamicRoute]);
+  await write(repo, "pages/blog/[id]/details.tsx", page);
+  assert.deepEqual(await routeBindings(repo, syncRepository), []);
+}));
+
+test("a configured extension outside the indexed language inventory cannot prove a Pages route", async () => fixture(async (repo) => {
+  await write(repo, "package.json", manifest);
+  await write(repo, dynamicFile, page);
+  await write(repo, "pages/blog/[id].mdx", "# Alternative");
+  await write(repo, "next.config.mjs", "export default {pageExtensions: ['tsx','mdx']};");
+  assert.deepEqual(await routeBindings(repo), []);
+}));
+
+test("a potentially overlapping App Router shape invalidates only the Pages claim", async () => fixture(async (repo) => {
+  await write(repo, "package.json", manifest);
+  await write(repo, dynamicFile, page);
+  assert.deepEqual(await routeBindings(repo), [dynamicRoute]);
+  const appFile = "app/(site)/blog/[id]/page.tsx";
+  await write(repo, appFile, page);
+  assert.deepEqual(await routeBindings(repo, syncRepository), [
+    { route: "/blog/[id]", capability: "next.app_routes", refs: [appFile, "package.json"] },
+  ]);
+  await rm(path.join(repo, appFile));
+  assert.deepEqual(await routeBindings(repo, syncRepository), [dynamicRoute]);
 }));

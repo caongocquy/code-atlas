@@ -1,7 +1,7 @@
 import path from "node:path";
 
 import { frameworkEntityKey } from "../framework-identity.js";
-import { DEFAULT_NEXT_PAGE_EXTENSIONS, NEXT_CONFIG_PATHS, NEXT_PAGES_CONVENTION_INPUT, isRootPagesSource, matchRootAppRoute, nextPagesShapeInput, nextRootConfig, singleDynamicPagesPath } from "../next-pages-convention.js";
+import { DEFAULT_NEXT_PAGE_EXTENSIONS, NEXT_CONFIG_PATHS, NEXT_PAGES_CONVENTION_INPUT, isRootPagesSource, matchRootAppRoute, nextAppPagesShapeInput, nextPagesShapeContenders, nextPagesShapeInputs, nextRootConfig, singleDynamicPagesPath } from "../next-pages-convention.js";
 import type { MaterializedFileFacts } from "../../facts/facts.types.js";
 import { isRelativeImport, resolveImportCandidates } from "../../graph/imports.js";
 import type { SyntaxObservation } from "../../facts/objective-syntax.types.js";
@@ -306,20 +306,29 @@ function rootNextPackage(config: readonly FrameworkConfigFact[]): FrameworkConfi
 }
 
 function provenPagesRoute(item: MaterializedFileFacts, rootConfig: ReturnType<typeof nextRootConfig>): string | undefined {
-  if (!rootConfig || !item.facts.frameworkSyntax?.complete
-    || !item.facts.exports?.some((fact) => fact.exportedName === "default" && !fact.moduleSpecifier)) return undefined;
+  if (!rootConfig || !item.facts.frameworkSyntax?.complete) return undefined;
+  const exports = (item.facts.exports ?? []).filter((fact) => fact.exportedName === "default" && !fact.moduleSpecifier);
+  const name = exports[0]?.localName;
+  if (exports.length !== 1 || !name || (item.facts.symbols ?? []).filter((symbol) =>
+    symbol.kind === "function" && symbol.name === name && symbol.declaredQualifiedName === name).length !== 1) return undefined;
   return singleDynamicPagesPath(item.relativePath, rootConfig.extensions);
 }
 
-function pagesShapeCounts(facts: readonly MaterializedFileFacts[], rootConfig: ReturnType<typeof nextRootConfig>): ReadonlyMap<string, number> {
-  const counts = new Map<string, number>();
-  if (!rootConfig) return counts;
+function unambiguousPagesShapes(facts: readonly MaterializedFileFacts[], rootConfig: ReturnType<typeof nextRootConfig>): ReadonlySet<string> {
+  const groups = new Map<string, { names: Set<string>; terminals: number }>();
+  if (!rootConfig) return new Set();
+  const appOverlaps = new Set<string>();
   for (const file of new Set(facts.map((item) => item.relativePath))) {
-    if (!singleDynamicPagesPath(file, rootConfig.extensions)) continue;
-    const key = nextPagesShapeInput(file);
-    if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+    const appShape = nextAppPagesShapeInput(file);
+    if (appShape) appOverlaps.add(appShape);
+    for (const contender of nextPagesShapeContenders(file, rootConfig.extensions)) {
+      const group = groups.get(contender.key) ?? { names: new Set<string>(), terminals: 0 };
+      group.names.add(contender.param);
+      if (contender.terminal) group.terminals += 1;
+      groups.set(contender.key, group);
+    }
   }
-  return counts;
+  return new Set([...groups].filter(([key, group]) => !appOverlaps.has(key) && group.names.size === 1 && group.terminals === 1).map(([key]) => key));
 }
 
 function detect(ctx: Parameters<FrameworkSemanticAdapter["detect"]>[0]): readonly DetectionResult[] {
@@ -327,9 +336,9 @@ function detect(ctx: Parameters<FrameworkSemanticAdapter["detect"]>[0]): readonl
   const configured = config.some((item) => Object.keys(item.values).some((key) => key === "next" || key === "react"));
   const nextPackage = rootNextPackage(config);
   const rootConfig = nextRootConfig(ctx.config);
-  const shapes = nextPackage ? pagesShapeCounts(ctx.facts, rootConfig) : new Map<string, number>();
+  const shapes = nextPackage ? unambiguousPagesShapes(ctx.facts, rootConfig) : new Map<string, number>();
   const pagesEvidence = nextPackage && rootConfig
-    ? ctx.facts.filter((item) => shapes.get(nextPagesShapeInput(item.relativePath) ?? "") === 1 && provenPagesRoute(item, rootConfig)) : [];
+    ? ctx.facts.filter((item) => shapes.has(nextPagesShapeInputs(item.relativePath).at(-1) ?? "") && provenPagesRoute(item, rootConfig)) : [];
   const provenPages = new Set(pagesEvidence.map((item) => item.relativePath));
   const imports = ctx.facts.flatMap((item) => item.facts.imports
     .filter((value) => !(value.moduleSpecifier === "next/router" && provenPages.has(item.relativePath))));
@@ -357,7 +366,7 @@ function analyze(ctx: FrameworkAnalysisContext): { evidence: readonly FrameworkE
   const dependencies = [] as { framework: "react" | "next"; scope: string; ownerPath: string; inputKeys: readonly string[]; lookupKeys: readonly string[]; complete: boolean }[];
   const nextPackage = rootNextPackage(ctx.config);
   const rootConfig = nextRootConfig(ctx.config);
-  const shapes = nextPackage ? pagesShapeCounts(ctx.lookupFacts ?? ctx.facts, rootConfig) : new Map<string, number>();
+  const shapes = nextPackage ? unambiguousPagesShapes(ctx.lookupFacts ?? ctx.facts, rootConfig) : new Map<string, number>();
   const configInputs = NEXT_CONFIG_PATHS.map((file) => `facts:${file}`);
   const hasDefaultAppExtensions = rootConfig && DEFAULT_NEXT_PAGE_EXTENSIONS.every((extension) => rootConfig.extensions.includes(extension))
     && rootConfig.extensions.length === DEFAULT_NEXT_PAGE_EXTENSIONS.length;
@@ -366,10 +375,11 @@ function analyze(ctx: FrameworkAnalysisContext): { evidence: readonly FrameworkE
     const inputKey = `facts:${nextFile}`;
     const syntax = materialized.facts.frameworkSyntax;
     const isPagesFile = isRootPagesSource(nextFile);
-    const shapeInput = nextPagesShapeInput(nextFile);
+    const shapeInputs = nextPagesShapeInputs(nextFile);
+    const shapeInput = shapeInputs.at(-1);
     const routeMatch = matchRootAppRoute(nextFile);
     if (isPagesFile || routeMatch) dependencies.push({ framework: "next", scope: "root", ownerPath: nextFile,
-      inputKeys: [inputKey, "facts:package.json", ...configInputs, NEXT_PAGES_CONVENTION_INPUT, ...(shapeInput ? [shapeInput] : [])], lookupKeys: [], complete: routeMatch ? (syntax?.complete ?? true) : true });
+      inputKeys: [inputKey, "facts:package.json", ...configInputs, NEXT_PAGES_CONVENTION_INPUT, ...shapeInputs], lookupKeys: [], complete: routeMatch ? (syntax?.complete ?? true) : true });
     if (!syntax) continue;
     const localNodes = ctx.graph.nodes.filter((node) => node.file === materialized.relativePath);
     const jsxNodes = syntax.nodes.filter((node) => node.kind === "jsx" && typeof node.name === "string" && node.name.length > 0);
@@ -417,7 +427,7 @@ function analyze(ctx: FrameworkAnalysisContext): { evidence: readonly FrameworkE
     }
     for (const lookupKey of lookupKeys) dependencies.push({ ...dependency, inputKeys: [inputKey, ...[...(configKeysByLookup.get(lookupKey) ?? [])].sort()], lookupKeys: [lookupKey] });
     if (lookupKeys.length === 0) dependencies.push({ ...dependency, lookupKeys: [] });
-    const pagesPath = nextPackage && shapeInput && shapes.get(shapeInput) === 1 ? provenPagesRoute(materialized, rootConfig) : undefined;
+    const pagesPath = nextPackage && shapeInput && shapes.has(shapeInput) ? provenPagesRoute(materialized, rootConfig) : undefined;
     if (nextPackage && (pagesPath || (routeMatch && hasDefaultAppExtensions))) {
       const router = pagesPath ? "pages" : "app";
       const fileKind = routeMatch?.[2] ?? routeMatch?.[1];
