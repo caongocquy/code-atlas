@@ -308,9 +308,21 @@ function rootNextPackage(config: readonly FrameworkConfigFact[]): FrameworkConfi
 function provenPagesRoute(item: MaterializedFileFacts, rootConfig: ReturnType<typeof nextRootConfig>): string | undefined {
   if (!rootConfig || !item.facts.frameworkSyntax?.complete) return undefined;
   const exports = (item.facts.exports ?? []).filter((fact) => fact.exportedName === "default" && !fact.moduleSpecifier);
-  const name = exports[0]?.localName;
-  if (exports.length !== 1 || !name || (item.facts.symbols ?? []).filter((symbol) =>
-    symbol.kind === "function" && symbol.name === name && symbol.declaredQualifiedName === name).length !== 1) return undefined;
+  const declaration = exports[0];
+  if (exports.length !== 1 || declaration?.kind !== "declaration" || !declaration.localName) return undefined;
+  const outer = declaration.range;
+  // Prove the function is part of the export statement, not a separate
+  // similarly named binding. Same-line comparison requires actual columns.
+  const exportedFunctions = (item.facts.symbols ?? []).filter((symbol) => {
+    if (symbol.kind !== "function" || symbol.name !== declaration.localName || symbol.declaredQualifiedName !== symbol.name) return false;
+    const inner = symbol.range;
+    const startsInside = inner.startLine > outer.startLine || (inner.startLine === outer.startLine
+      && inner.startColumn !== undefined && outer.startColumn !== undefined && inner.startColumn > outer.startColumn);
+    const endsInside = inner.endLine < outer.endLine || (inner.endLine === outer.endLine
+      && inner.endColumn !== undefined && outer.endColumn !== undefined && inner.endColumn <= outer.endColumn);
+    return startsInside && endsInside;
+  });
+  if (exportedFunctions.length !== 1) return undefined;
   return singleDynamicPagesPath(item.relativePath, rootConfig.extensions);
 }
 

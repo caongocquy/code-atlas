@@ -147,3 +147,13 @@ test("a potentially overlapping App Router shape invalidates only the Pages clai
   await rm(path.join(repo, appFile));
   assert.deepEqual(await routeBindings(repo, syncRepository), [dynamicRoute]);
 }));
+
+test("same-named functions outside the default export statement cannot prove a page", async () => fixture(async (repo) => {
+  await write(repo, "package.json", manifest);
+  await write(repo, dynamicFile, "const Entry = 5; { function Entry() { return <div />; } } export default Entry;");
+  assert.deepEqual(await routeBindings(repo), []);
+  await write(repo, dynamicFile, "function Entry() { return <div />; }\nexport default Entry;");
+  assert.deepEqual(await routeBindings(repo, syncRepository), []);
+  await write(repo, dynamicFile, page);
+  assert.deepEqual(await routeBindings(repo, syncRepository), [dynamicRoute]);
+}));
