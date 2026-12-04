@@ -15,7 +15,7 @@ assert.ok(baselineRoot, "Usage: node --import tsx/esm eval/mcp/legacy-parity.ts 
 const baselineHead = execFileSync("git", ["-C", path.resolve(baselineRoot), "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 const integrationTarget = process.argv[3] === "--integration-target";
 assert.ok(process.argv.length === (integrationTarget ? 4 : 3), "Unknown legacy parity arguments");
-const approvedTarget = integrationTarget ? "535b11f4e3ba6252e7a275e73e91373dd5679604" : "d2570bd789095d82442ff332beb36a5ddd998194";
+const approvedTarget = integrationTarget ? "c2aba29eb786fd163eff780442f822fe7aadcd16" : "d2570bd789095d82442ff332beb36a5ddd998194";
 assert.equal(baselineHead, approvedTarget, "Legacy parity baseline must be the approved immutable target");
 const baseline = await import(pathToFileURL(path.resolve(baselineRoot, "src/adapters/mcp/mcp-server.ts")).href);
 async function connected(factory: typeof createMcpServer) {
