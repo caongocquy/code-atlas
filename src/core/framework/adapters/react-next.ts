@@ -1,6 +1,8 @@
 import path from "node:path";
 
 import { frameworkEntityKey } from "../framework-identity.js";
+import { DEFAULT_NEXT_PAGE_EXTENSIONS, NEXT_CONFIG_PATHS, NEXT_PAGES_CONVENTION_INPUT, isRootPagesSource, matchRootAppRoute, nextPagesShapeInput, nextRootConfig, singleDynamicPagesPath } from "../next-pages-convention.js";
+import type { MaterializedFileFacts } from "../../facts/facts.types.js";
 import { isRelativeImport, resolveImportCandidates } from "../../graph/imports.js";
 import type { SyntaxObservation } from "../../facts/objective-syntax.types.js";
 import type {
@@ -303,15 +305,50 @@ function rootNextPackage(config: readonly FrameworkConfigFact[]): FrameworkConfi
     }));
 }
 
+function provenPagesRoute(item: MaterializedFileFacts, rootConfig: ReturnType<typeof nextRootConfig>): string | undefined {
+  if (!rootConfig || !item.facts.frameworkSyntax?.complete
+    || !item.facts.exports?.some((fact) => fact.exportedName === "default" && !fact.moduleSpecifier)) return undefined;
+  return singleDynamicPagesPath(item.relativePath, rootConfig.extensions);
+}
+
+function pagesShapeCounts(facts: readonly MaterializedFileFacts[], rootConfig: ReturnType<typeof nextRootConfig>): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>();
+  if (!rootConfig) return counts;
+  for (const file of new Set(facts.map((item) => item.relativePath))) {
+    if (!singleDynamicPagesPath(file, rootConfig.extensions)) continue;
+    const key = nextPagesShapeInput(file);
+    if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return counts;
+}
+
 function detect(ctx: Parameters<FrameworkSemanticAdapter["detect"]>[0]): readonly DetectionResult[] {
   const config = ctx.config.filter((item) => item.kind === "package");
   const configured = config.some((item) => Object.keys(item.values).some((key) => key === "next" || key === "react"));
-  const observed = ctx.facts.some((item) => item.facts.imports.some((value) => value.moduleSpecifier === "react" || value.moduleSpecifier === "next" || value.moduleSpecifier.startsWith("next/")));
-  if (!configured && !observed) return [];
+  const nextPackage = rootNextPackage(config);
+  const rootConfig = nextRootConfig(ctx.config);
+  const shapes = nextPackage ? pagesShapeCounts(ctx.facts, rootConfig) : new Map<string, number>();
+  const pagesEvidence = nextPackage && rootConfig
+    ? ctx.facts.filter((item) => shapes.get(nextPagesShapeInput(item.relativePath) ?? "") === 1 && provenPagesRoute(item, rootConfig)) : [];
+  const provenPages = new Set(pagesEvidence.map((item) => item.relativePath));
+  const imports = ctx.facts.flatMap((item) => item.facts.imports
+    .filter((value) => !(value.moduleSpecifier === "next/router" && provenPages.has(item.relativePath))));
+  const genericNext = imports.some((value) => value.moduleSpecifier === "next" || value.moduleSpecifier.startsWith("next/"));
+  const genericObserved = genericNext || imports.some((value) => value.moduleSpecifier === "react");
+  if (!configured && !genericObserved && pagesEvidence.length === 0) return [];
   const refs = config.flatMap((item) => refsFor(item.relativePath, item.inputKey));
+  const genericNextConfigured = configured && config.some((item) => Object.hasOwn(item.values, "next"));
+  const hasGenericNext = genericNext || genericNextConfigured;
   return [
-    { framework: "react", scope: "root", configured, observed, capabilities: ["react.component_usage"], refs, complete: config.every((item) => item.complete) },
-    { framework: "next", scope: "root", configured: configured && config.some((item) => Object.hasOwn(item.values, "next")), observed: observed && ctx.facts.some((item) => item.facts.imports.some((value) => value.moduleSpecifier === "next" || value.moduleSpecifier.startsWith("next/"))), capabilities: ["next.app_routes", "next.pages_routes", "next.layout_binding", "next.execution_boundary"], refs, complete: config.every((item) => item.complete) },
+    ...(configured || genericObserved
+      ? [{ framework: "react" as const, scope: "root", configured, observed: genericObserved, capabilities: ["react.component_usage"], refs, complete: config.every((item) => item.complete) }]
+      : []),
+    { framework: "next", scope: "root", configured: genericNextConfigured || pagesEvidence.length > 0, observed: genericNext || pagesEvidence.length > 0,
+      capabilities: !hasGenericNext && pagesEvidence.length > 0 ? ["next.pages_routes"] : ["next.app_routes", "next.pages_routes", "next.layout_binding", "next.execution_boundary"],
+      refs: [...refs,
+        ...(rootConfig?.fact && pagesEvidence.length ? refsFor(rootConfig.fact.relativePath, rootConfig.fact.inputKey) : []),
+        ...(pagesEvidence[0] ? refsFor(pagesEvidence[0].relativePath, `facts:${pagesEvidence[0].relativePath}`) : [])],
+      complete: config.every((item) => item.complete) },
   ];
 }
 
@@ -319,17 +356,28 @@ function analyze(ctx: FrameworkAnalysisContext): { evidence: readonly FrameworkE
   const evidence: FrameworkEvidence[] = [];
   const dependencies = [] as { framework: "react" | "next"; scope: string; ownerPath: string; inputKeys: readonly string[]; lookupKeys: readonly string[]; complete: boolean }[];
   const nextPackage = rootNextPackage(ctx.config);
+  const rootConfig = nextRootConfig(ctx.config);
+  const shapes = nextPackage ? pagesShapeCounts(ctx.lookupFacts ?? ctx.facts, rootConfig) : new Map<string, number>();
+  const configInputs = NEXT_CONFIG_PATHS.map((file) => `facts:${file}`);
+  const hasDefaultAppExtensions = rootConfig && DEFAULT_NEXT_PAGE_EXTENSIONS.every((extension) => rootConfig.extensions.includes(extension))
+    && rootConfig.extensions.length === DEFAULT_NEXT_PAGE_EXTENSIONS.length;
   for (const materialized of ctx.facts) {
+    const nextFile = materialized.relativePath;
+    const inputKey = `facts:${nextFile}`;
     const syntax = materialized.facts.frameworkSyntax;
+    const isPagesFile = isRootPagesSource(nextFile);
+    const shapeInput = nextPagesShapeInput(nextFile);
+    const routeMatch = matchRootAppRoute(nextFile);
+    if (isPagesFile || routeMatch) dependencies.push({ framework: "next", scope: "root", ownerPath: nextFile,
+      inputKeys: [inputKey, "facts:package.json", ...configInputs, NEXT_PAGES_CONVENTION_INPUT, ...(shapeInput ? [shapeInput] : [])], lookupKeys: [], complete: routeMatch ? (syntax?.complete ?? true) : true });
     if (!syntax) continue;
     const localNodes = ctx.graph.nodes.filter((node) => node.file === materialized.relativePath);
-    const inputKey = `facts:${materialized.relativePath}`;
     const jsxNodes = syntax.nodes.filter((node) => node.kind === "jsx" && typeof node.name === "string" && node.name.length > 0);
     // Plain .ts files cannot contain JSX. A partial TypeScript parse without
     // React evidence is still reusable by the facts index; do not manufacture
     // an incomplete React dependency for an unrelated malformed source.
     // Keep Next route entrypoints covered, including route.ts handlers.
-    const nextEntrypoint = /^(?:app|pages)\/(?:.*\/)?(?:page|layout|route)\.ts$/.test(materialized.relativePath);
+    const nextEntrypoint = /^app\/(?:.*\/)?(?:page|layout|route)\.ts$/.test(materialized.relativePath);
     if (!syntax.complete && materialized.relativePath.endsWith(".ts") && jsxNodes.length === 0 && !nextEntrypoint) continue;
     const lookupKeys = [...new Set(jsxNodes.map((node) => `jsx:${node.name}`))].sort();
     const dependency = { framework: "react" as const, scope: "root", ownerPath: materialized.relativePath, inputKeys: [inputKey], complete: syntax.complete };
@@ -369,29 +417,23 @@ function analyze(ctx: FrameworkAnalysisContext): { evidence: readonly FrameworkE
     }
     for (const lookupKey of lookupKeys) dependencies.push({ ...dependency, inputKeys: [inputKey, ...[...(configKeysByLookup.get(lookupKey) ?? [])].sort()], lookupKeys: [lookupKey] });
     if (lookupKeys.length === 0) dependencies.push({ ...dependency, lookupKeys: [] });
-    const nextFile = materialized.relativePath;
-    const routeMatch = /^(?:app|pages)\/(.*)\/(page|layout|route)\.(?:tsx?|jsx?)$/.exec(nextFile)
-      ?? /^(?:app|pages)\/(page|layout|route)\.(?:tsx?|jsx?)$/.exec(nextFile);
-    if (routeMatch) {
-      // Watch the manifest path even while absent, so adding or deleting it
-      // invalidates otherwise unchanged route files.
-      dependencies.push({ framework: "next", scope: "root", ownerPath: nextFile,
-        inputKeys: [inputKey, "facts:package.json"], lookupKeys: [], complete: syntax.complete });
-    }
-    if (routeMatch && nextPackage) {
-      const router = nextFile.startsWith("app/") ? "app" : "pages";
-      const fileKind = routeMatch[2] ?? routeMatch[1];
-      const routeSegments = (routeMatch[2] ? routeMatch[1] : "").split("/").filter((segment) => !/^\([^)]*\)$/.test(segment));
-      const routePath = routeSegments.length === 1 && routeSegments[0] === "" ? "/" : `/${routeSegments.join("/")}`;
+    const pagesPath = nextPackage && shapeInput && shapes.get(shapeInput) === 1 ? provenPagesRoute(materialized, rootConfig) : undefined;
+    if (nextPackage && (pagesPath || (routeMatch && hasDefaultAppExtensions))) {
+      const router = pagesPath ? "pages" : "app";
+      const fileKind = routeMatch?.[2] ?? routeMatch?.[1];
+      const routeSegments = (routeMatch?.[2] ? routeMatch[1] : "").split("/").filter((segment) => !/^\([^)]*\)$/.test(segment));
+      const routePath = pagesPath ?? `/${routeSegments.join("/")}`;
       const kind = fileKind === "layout" ? "layout" as const : "route" as const;
       const canonical = canonicalizeNextRoute({ framework: "next", scope: "root", router, kind, path: routePath === "/" ? "/" : routePath, method: null, conditions: [], owner: kind === "layout" ? nextFile : null });
       if (canonical.kind === "canonical") {
-        const entity = { ref: canonical.ref, displayName: routePath, declarationKey: `route:${nextFile}`, confidence: "exact" as const, refs: [...refsFor(nextFile, inputKey), ...refsFor(nextPackage.relativePath, nextPackage.inputKey)] };
+        const entity = { ref: canonical.ref, displayName: routePath, declarationKey: `route:${nextFile}`, confidence: "exact" as const, refs: [...refsFor(nextFile, inputKey), ...refsFor(nextPackage.relativePath, nextPackage.inputKey),
+          ...(rootConfig?.fact ? refsFor(rootConfig.fact.relativePath, rootConfig.fact.inputKey) : [])] };
         const fileNodes = localNodes.filter((node) => node.type === "file").map((node): FrameworkSubjectRef => ({ kind: "language", nodeId: node.id }));
-        evidence.push({ evidenceId: `next-route:${nextFile}`, framework: "next", adapterId: "react-next", adapterVersion: "1.0.0", strategy: "next-route-convention", capability: "next.app_routes", relativePath: nextFile, origin: "framework_inferred", confidence: "exact", refs: entity.refs, entities: [entity], applicable: true, supported: true, attempted: true, state: "candidate", outputKind: "relationship", relationKind: "route_binding", sourceCandidates: fileNodes, targetCandidates: [{ kind: "framework", entity: canonical.ref }] });
+        evidence.push({ evidenceId: `next-route:${nextFile}`, framework: "next", adapterId: "react-next", adapterVersion: "1.0.0", strategy: "next-route-convention", capability: router === "pages" ? "next.pages_routes" : "next.app_routes", relativePath: nextFile, origin: "framework_inferred", confidence: "exact", refs: entity.refs, entities: [entity], applicable: true, supported: true, attempted: true, state: "candidate", outputKind: "relationship", relationKind: "route_binding", sourceCandidates: fileNodes, targetCandidates: [{ kind: "framework", entity: canonical.ref }] });
       }
     }
-    const nextDetected = ctx.detections.some((item) => item.framework === "next" && (item.configured || item.observed));
+    const nextDetected = ctx.detections.some((item) => item.framework === "next" && (item.configured || item.observed)
+      && !(item.capabilities.length === 1 && item.capabilities[0] === "next.pages_routes"));
     const directives = nextDetected ? syntax.nodes.filter((node) => node.kind === "directive" && (node.name === "use client" || node.name === "use server")) : [];
     for (const directive of directives) {
       const subjects = localNodes.filter((node) => node.type === "file").map((node): FrameworkSubjectRef => ({ kind: "language", nodeId: node.id }));

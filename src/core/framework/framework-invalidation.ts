@@ -1,4 +1,5 @@
 import type { FrameworkSnapshot } from "./framework.types.js";
+import { isRootPagesSource, matchRootAppRoute, NEXT_PAGES_CONVENTION_INPUT } from "./next-pages-convention.js";
 
 export interface FrameworkInvalidationInput {
   /** Paths whose facts/config/lookup state changed; allPaths is the rebuild universe. */
@@ -37,6 +38,14 @@ export function legacyNextRouteOwners(snapshot: FrameworkSnapshot | undefined): 
   return sorted(owners);
 }
 
+
+/** Current-format snapshots may predate Pages support and config dependency tracking. */
+export function untrackedNextConventionOwners(snapshot: FrameworkSnapshot | undefined, sourcePaths: readonly string[]): string[] {
+  if (!snapshot) return [];
+  const tracked = new Set(snapshot.dependencies.filter((dep) => dep.framework === "next" && dep.scope === "root"
+    && dep.inputKeys.includes(NEXT_PAGES_CONVENTION_INPUT)).map((dep) => dep.ownerPath));
+  return sourcePaths.filter((file) => !tracked.has(file) && (isRootPagesSource(file) || matchRootAppRoute(file)));
+}
 
 export function planFrameworkInvalidation(input: FrameworkInvalidationInput): FrameworkInvalidationPlan {
   const changedPaths = sorted(input.paths);
