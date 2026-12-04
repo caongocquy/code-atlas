@@ -14,8 +14,8 @@ export function isRootPagesSource(file: string): boolean {
 }
 
 const singleParam = /^\[([A-Za-z][A-Za-z0-9_-]*)\]$/;
-const potentialParam = /^\[([^.[\]/][^\[\]/]*)\]$/;
-const potentialDynamicFilename = /^(\[[^\[\]/]+\])(?:\.[A-Za-z0-9_-]+)+$/;
+const potentialParam = /^\[([^.[\]/][^[\]/]*)\]$/;
+const potentialDynamicFilename = /^(\[[^[\]/]+\])(?:\.[A-Za-z0-9_-]+)+$/;
 
 function shapeInput(directories: readonly string[]): string {
   return `next-pages-shape:${directories.join("/")}`;
