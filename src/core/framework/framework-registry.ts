@@ -32,8 +32,10 @@ function ownerPaths(value: FrameworkProvenance): Set<string> {
   // A Next manifest proves the route convention but does not own the route.
   // The adapter's explicit manifest dependency handles configuration changes.
   const nextRoute = value.framework === "next" && value.adapterId === "react-next" && value.strategy === "next-route-convention";
-  return new Set(value.refs.filter((ref) => !(nextRoute && ref.relativePath === "package.json"
-    && ref.inputKey.startsWith("package:package.json:"))).map((ref) => ref.relativePath));
+  return new Set(value.refs.filter((ref) => !(nextRoute && (
+    (ref.relativePath === "package.json" && ref.inputKey.startsWith("package:package.json:"))
+    || (/^next\.config\.(?:js|mjs|ts)$/.test(ref.relativePath) && ref.inputKey.startsWith(`next:${ref.relativePath}:`))
+  ))).map((ref) => ref.relativePath));
 }
 
 function contributesTo(value: FrameworkProvenance, paths: ReadonlySet<string>): boolean {

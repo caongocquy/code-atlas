@@ -48,7 +48,8 @@ import { createResolutionScope } from "./invalidation-planner.js";
 import type { IndexPipelineOptions, IndexingChanges, IndexRunOutcome, IndexFailure, IndexedSourceUnit, IndexDiagnosticPhase, IndexDiagnosticTimings, PublishedIndexRun } from "./indexing.types.js";
 import { materializeFrameworkConfig, type FrameworkConfigInput } from "../framework/framework-config.js";
 import { analyzeFramework, builtinFrameworkAdapters, detectFrameworks, expandFrameworkAnalyzePaths } from "../framework/framework-registry.js";
-import { legacyNextRouteOwners, planFrameworkInvalidation } from "../framework/framework-invalidation.js";
+import { legacyNextRouteOwners, planFrameworkInvalidation, untrackedNextConventionOwners } from "../framework/framework-invalidation.js";
+import { nextPagesShapeInputs } from "../framework/next-pages-convention.js";
 import type { FrameworkAnalysisContext, FrameworkConfigFact } from "../framework/framework.types.js";
 import { frameworkMaterializationContributions } from "../reliability/reliability-incremental.js";
 import { embeddingProviderIdentity, hasVectorStoreGeneration, semanticGenerationIdentity } from "../semantic/provider-identity.js";
@@ -537,7 +538,7 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
     const graphProvenanceComplete = !activeGraph.edges.some((edge) =>
       ["calls", "references", "extends", "implements"].includes(edge.type) && edge.resolution === undefined);
     const activeFramework = store.loadFramework(repoId);
-    const legacyNextRoutes = legacyNextRouteOwners(activeFramework);
+    const legacyNextRoutes = [...legacyNextRouteOwners(activeFramework), ...untrackedNextConventionOwners(activeFramework, sourcePaths)];
     // Evidence completeness is independent of snapshot usability. Published
     // unsupported constructs stay incomplete and current until an input changes.
     let frameworkCompatible = false;
@@ -840,6 +841,8 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
     const previousFramework = activeFramework;
     const changedConfigPaths = new Set([...changes.addedFiles, ...changes.changedFiles, ...changes.deletedFiles].filter((file) => frameworkConfig.some((item) => item.relativePath === file) || previousFramework?.config.some((item) => item.relativePath === file)));
     const changedInputKeys = new Set([
+      ...[...changes.addedFiles, ...changes.changedFiles, ...changes.deletedFiles]
+        .flatMap(nextPagesShapeInputs),
       ...(previousFramework?.config ?? []).filter((item) => changedConfigPaths.has(item.relativePath)).map((item) => item.inputKey),
       ...frameworkConfig.filter((item) => changedConfigPaths.has(item.relativePath)).map((item) => item.inputKey),
       // Framework dependencies also reference consulted facts from other files.
