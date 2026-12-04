@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { indexRepository, syncRepository } from "../src/core/indexing/index-pipeline.service.js";
+import { indexRepository, reindexRepository, syncRepository } from "../src/core/indexing/index-pipeline.service.js";
 import { getRepositoryIdentity } from "../src/core/repository/repository-identity.js";
 import { AtlasStore } from "../src/storage/atlas/atlas.store.js";
 
@@ -156,4 +156,48 @@ test("same-named functions outside the default export statement cannot prove a p
   assert.deepEqual(await routeBindings(repo, syncRepository), []);
   await write(repo, dynamicFile, page);
   assert.deepEqual(await routeBindings(repo, syncRepository), [dynamicRoute]);
+}));
+
+test("editing only an App page reuses valid Pages coverage and matches a full reindex", async () => fixture(async (repo) => {
+  const appFile = "app/account/page.tsx";
+  await write(repo, "package.json", manifest);
+  await write(repo, appFile, "export default function Account() { return 'before'; }");
+  await write(repo, dynamicFile, "export default function Entry() { return 'existing'; }");
+  const expected = [
+    { route: "/account", capability: "next.app_routes", refs: [appFile, "package.json"] },
+    dynamicRoute,
+  ];
+  assert.deepEqual(await routeBindings(repo), expected);
+  await write(repo, appFile, "export default function Account() { return 'after'; }");
+  const run: typeof syncRepository = async (...args) => {
+    const synced = await syncRepository(...args);
+    assert.equal(synced.kind, "published", synced.kind === "failed" ? synced.failure.message : undefined);
+    if (synced.kind === "published") {
+      assert.deepEqual(synced.incrementalPlan?.framework.dirtyPaths, [appFile]);
+      assert.deepEqual(synced.incrementalPlan?.framework.reusedPaths, [dynamicFile]);
+    }
+    return synced;
+  };
+  assert.deepEqual(await routeBindings(repo, run), expected);
+  assert.deepEqual(await routeBindings(repo, reindexRepository), expected);
+}));
+
+test("a real coverage gap during sync keeps the last accepted generation", async () => fixture(async (repo) => {
+  await write(repo, "package.json", manifest);
+  await write(repo, "app/account/page.tsx", "export default function Account() { return 'app'; }");
+  await write(repo, dynamicFile, "export default function Entry() { return 'pages'; }");
+  const first = await indexRepository(repo, { skipGit: true });
+  assert.equal(first.kind, "published");
+  if (first.kind !== "published") return;
+  // This import is not a proved Pages entry. The general framework
+  // requirements still apply and are not satisfied by retained route rows.
+  await write(repo, "lib/unproven.ts", "import { useRouter } from 'next/router'; export const imported = useRouter;");
+  const result = await syncRepository(repo, { skipGit: true });
+  assert.equal(result.kind, "failed");
+  if (result.kind !== "failed") return;
+  assert.match(result.failure.message, /Candidate framework materialization is incomplete/);
+  const store = new AtlasStore(path.join(repo, ".codeatlas", "atlas.db"));
+  try {
+    assert.equal(store.getActiveGenerationId(getRepositoryIdentity(repo).id), first.generationId);
+  } finally { store.close(); }
 }));
