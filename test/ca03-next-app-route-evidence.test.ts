@@ -5,6 +5,8 @@ import path from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 
+import { analyzeFramework, expandFrameworkAnalyzePaths } from "../src/core/framework/framework-registry.js";
+import type { FrameworkSemanticAdapter } from "../src/core/framework/framework.types.js";
 import { indexRepository, syncRepository } from "../src/core/indexing/index-pipeline.service.js";
 import { getRepositoryIdentity } from "../src/core/repository/repository-identity.js";
 import { AtlasStore } from "../src/storage/atlas/atlas.store.js";
@@ -111,4 +113,33 @@ test("sync refreshes legacy route provenance once without changing the certified
   assert.equal(refreshed.frameworkResolutionVersion, "1.7.1");
   assert.deepEqual(await publish(root, syncRepository), present);
   assert.equal(snapshot()?.generationId, refreshed.generationId, "next sync should reuse the refreshed generation");
+}));
+
+test("a route edit does not widen analysis through shared manifest evidence", async () => fixture(async (root) => {
+  await write(root, "package.json", manifest(true));
+  assert.deepEqual(await publish(root), present);
+  const store = new AtlasStore(path.join(root, ".codeatlas", "atlas.db"));
+  try {
+    const previous = store.loadFramework(getRepositoryIdentity(root).id);
+    assert.ok(previous);
+    const dirty = "app/account/page.tsx";
+    const unchanged = "app/products/[id]/page.tsx";
+    const paths = expandFrameworkAnalyzePaths(previous, new Set([dirty]));
+    const observed: string[] = [];
+    const spy: FrameworkSemanticAdapter = {
+      id: "route-owner-spy", version: "1", frameworks: ["next"], detect: () => [],
+      analyze(ctx) {
+        observed.push(...ctx.facts.map((item) => item.relativePath));
+        return { evidence: [], dependencies: [] };
+      },
+    };
+    analyzeFramework({
+      repositoryId: previous.repositoryId, generationId: "next", frameworkResolutionVersion: previous.frameworkResolutionVersion,
+      facts: [dirty, unchanged].map((relativePath) => ({ relativePath, facts: {} as never })),
+      graph: { nodes: [], edges: [] }, config: previous.config, detections: [], analyzePaths: paths,
+      previousFramework: previous, maxObservations: 10,
+    }, [spy]);
+    assert.deepEqual(observed, [dirty]);
+    assert.deepEqual([...paths], [dirty]);
+  } finally { store.close(); }
 }));

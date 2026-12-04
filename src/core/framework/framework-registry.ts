@@ -28,11 +28,15 @@ function diagnostic(evidence: FrameworkEvidence, code: FrameworkDiagnostic["code
   return { code, outcome, framework: evidence.framework, capability: evidence.capability, relativePath: evidence.relativePath, strategy: evidence.strategy, evidenceIds: [evidence.evidenceId], refs: refs(evidence.refs), reason };
 }
 
-function ownerPaths(value: { refs: readonly FrameworkEvidenceRef[] }): Set<string> {
-  return new Set(value.refs.map((ref) => ref.relativePath));
+function ownerPaths(value: FrameworkProvenance): Set<string> {
+  // A Next manifest proves the route convention but does not own the route.
+  // The adapter's explicit manifest dependency handles configuration changes.
+  const nextRoute = value.framework === "next" && value.adapterId === "react-next" && value.strategy === "next-route-convention";
+  return new Set(value.refs.filter((ref) => !(nextRoute && ref.relativePath === "package.json"
+    && ref.inputKey.startsWith("package:package.json:"))).map((ref) => ref.relativePath));
 }
 
-function contributesTo(value: { refs: readonly FrameworkEvidenceRef[] }, paths: ReadonlySet<string>): boolean {
+function contributesTo(value: FrameworkProvenance, paths: ReadonlySet<string>): boolean {
   return [...ownerPaths(value)].some((path) => paths.has(path));
 }
 
