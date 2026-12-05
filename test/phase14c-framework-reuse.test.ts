@@ -293,3 +293,22 @@ test("entity collisions contribute ambiguous coverage", () => {
   assert.equal(coverage?.ambiguous, 1);
   assert.equal(coverage?.unknown, 0);
 });
+
+test("missing merged coverage and invalid delta evidence remain incomplete", () => {
+  const paths = ["app.ts", "pages.ts"];
+  const detections = [{ framework: "next" as const, scope: "root", configured: true, observed: true,
+    capabilities: ["next.pages_routes"], refs: [], complete: true }];
+  const pages = { ...entityEvidence("pages.ts"), capability: "next.pages_routes" };
+  const old = resolveFrameworkEvidence({ ...context(paths, paths), detections }, [pages]);
+  assert.equal(old.complete, true);
+  const previous = snapshot(old);
+  const lost = analyzeFramework({ ...context(paths, paths, previous), detections },
+    [adapter([], (file) => file === "app.ts" ? entityEvidence(file) : undefined)]);
+  assert.equal(lost.coverage.some((entry) => entry.capability === "next.pages_routes" && entry.applicable > 0), false);
+  assert.equal(lost.complete, false);
+  const unsupported = analyzeFramework({ ...context(paths, ["app.ts"], previous), detections },
+    [adapter([], (file) => ({ ...entityEvidence(file), supported: false, state: "unsupported" }))]);
+  assert.equal(unsupported.coverage.some((entry) => entry.capability === "next.pages_routes" && entry.resolved === 1), true);
+  assert.equal(unsupported.diagnostics.some((item) => item.outcome === "unsupported"), true);
+  assert.equal(unsupported.complete, false);
+});
