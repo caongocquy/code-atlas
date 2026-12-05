@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { indexRepository, reindexRepository, syncRepository } from "../src/core/indexing/index-pipeline.service.js";
+import { indexRepository, syncRepository } from "../src/core/indexing/index-pipeline.service.js";
 import { getRepositoryIdentity } from "../src/core/repository/repository-identity.js";
 import { AtlasStore } from "../src/storage/atlas/atlas.store.js";
 
@@ -179,6 +179,7 @@ test("editing only an App page reuses valid Pages coverage and matches a full re
     return synced;
   };
   assert.deepEqual(await routeBindings(repo, run), expected);
+  const { reindexRepository } = await import("../src/core/indexing/index-pipeline.service.js");
   assert.deepEqual(await routeBindings(repo, reindexRepository), expected);
 }));
 
