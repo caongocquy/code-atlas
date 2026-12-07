@@ -3,7 +3,9 @@ import type {
   FactBlobKey,
   ParsedFactsBlob,
   ParserIdentity,
+  SourceRangeFact,
 } from "./facts.types.js";
+import { isReactRouterNamedValueFactory, reactRouterModulePattern, reactRouterPathPattern } from "./react-router-declaration-fact.js";
 import type { ObjectiveSyntax, SyntaxObservation, SyntaxObservationKind } from "./objective-syntax.types.js";
 import {
   LANGUAGE_IDS,
@@ -393,6 +395,35 @@ function hasObjectiveSyntax(value: unknown, factIds: ReadonlySet<string>): value
   return visited === observations.length;
 }
 
+function hasExactRange(value: unknown): value is Required<SourceRangeFact> {
+  return isRecord(value) && isRange(value)
+    && isInteger(value.startColumn) && isInteger(value.endColumn)
+    && (value.startLine !== value.endLine || value.startColumn < value.endColumn);
+}
+
+function hasReactRouterDeclaration(facts: Record<string, unknown>): boolean {
+  const evidence = facts.reactRouterDeclaration;
+  if (evidence === undefined) return true;
+  if (facts.parseStatus !== "complete" || !Array.isArray(facts.parserDiagnostics) || facts.parserDiagnostics.length > 0
+    || (facts.language !== "javascript" && facts.language !== "typescript" && facts.language !== "tsx")
+    || !isRecord(evidence) || Object.keys(evidence).length !== 5
+    || typeof evidence.path !== "string" || evidence.path.trim() !== evidence.path || !reactRouterPathPattern.test(evidence.path)
+    || typeof evidence.moduleSpecifier !== "string" || evidence.moduleSpecifier.trim() !== evidence.moduleSpecifier
+    || !reactRouterModulePattern.test(evidence.moduleSpecifier)
+    || !hasExactRange(evidence.routeRange) || !hasExactRange(evidence.lazyImportRange)) return false;
+  const outer = evidence.routeRange;
+  const inner = evidence.lazyImportRange;
+  const strictlyInside = (outer.startLine < inner.startLine
+    || (outer.startLine === inner.startLine && outer.startColumn < inner.startColumn))
+    && (outer.endLine > inner.endLine || (outer.endLine === inner.endLine && outer.endColumn > inner.endColumn));
+  if (!strictlyInside || !Array.isArray(facts.imports) || !Array.isArray(facts.callSites)) return false;
+  const factories = facts.imports.filter(item => isRecord(item) && isReactRouterNamedValueFactory(item));
+  return factories.length === 1 && factories[0].localId === evidence.factoryImportId
+    && facts.callSites.some(item => isRecord(item) && item.calleeText === "import" && hasExactRange(item.range)
+      && item.range.startLine === inner.startLine && item.range.startColumn === inner.startColumn
+      && item.range.endLine === inner.endLine && item.range.endColumn === inner.endColumn);
+}
+
 function hasFactsShape(value: unknown): value is ParsedFactsBlob {
   if (!isRecord(value)) return false;
 
@@ -424,6 +455,7 @@ function hasFactsShape(value: unknown): value is ParsedFactsBlob {
     && isFactArray(value.aliases, isAliasFact)
     && isFactArray(value.modules, isModuleFact)
     && isFactArray(value.namespaces, isNamespaceFact)
+    && hasReactRouterDeclaration(value)
     && (() => {
       if (value.frameworkSyntax === undefined) return true;
       const factIds = new Set<string>();
