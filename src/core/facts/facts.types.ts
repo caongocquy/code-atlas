@@ -43,6 +43,8 @@ export type ImportFact = {
   moduleSpecifier: string;
   importedName?: string;
   localName?: string;
+  /** Named ECMAScript import syntax only. Absent in legacy facts or when not attested. */
+  isTypeOnly?: boolean;
   kind: string;
   range: SourceRangeFact;
 };

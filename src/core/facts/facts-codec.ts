@@ -123,6 +123,7 @@ function isImportFact(value: unknown): boolean {
     && isFactId(value.localId)
     && typeof value.moduleSpecifier === "string"
     && isOptionalString(value.importedName)
+    && (value.isTypeOnly === undefined || (value.kind === "named" && typeof value.isTypeOnly === "boolean"))
     && isOptionalString(value.localName)
     && typeof value.kind === "string"
     && isRange(value.range);
