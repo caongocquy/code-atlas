@@ -228,11 +228,13 @@ function extractEcmascriptTreeFacts(parsed: ParsedSource | undefined, input: Lan
       const clause = node.namedChildren.find((child) => child.type === "import_clause");
       const named = clause?.namedChildren.find((child) => child.type === "named_imports");
       const namedSpecifiers = named?.namedChildren.filter((child) => child.type === "import_specifier") ?? [];
+      const typeOnlyStatement = node.children.some((child) => child.type === "type" && !child.isNamed);
       for (const item of namedSpecifiers) {
         const names = item.namedChildren.map((child) => child.text);
         const importedName = names[0], localName = names.at(-1);
         if (!importedName || !localName) continue;
-        imports.push({ localId: next("import"), moduleSpecifier, importedName, localName, kind: "named", range: range(item) });
+        const phase = node.hasError ? {} : { isTypeOnly: typeOnlyStatement || item.children.some((child) => child.type === "type" && !child.isNamed) };
+        imports.push({ localId: next("import"), moduleSpecifier, importedName, localName, ...phase, kind: "named", range: range(item) });
         bindingSeeds.push({ localId: next("binding"), name: localName, bindingKind: "import", sourceModule: moduleSpecifier, importedName, ownerId: scopeStack.at(-1), range: range(item) });
       }
       const namespace = clause?.namedChildren.find((child) => child.type === "namespace_import");
