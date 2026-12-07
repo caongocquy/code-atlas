@@ -9,6 +9,7 @@ import type {
 } from "../facts.types.js";
 import type { FactExtractionOutcome } from "../facts-extractor.js";
 import type { LanguageFactExtractor, LanguageFactExtractorInput } from "../language-fact-extractor.js";
+import { readReactRouterDeclaration } from "./react-router-declaration.js";
 import { createObjectiveSyntaxCollector } from "../objective-syntax.types.js";
 
 const id = (kind: string, number: number) => `${kind}:${number}` as FactLocalId;
@@ -437,11 +438,15 @@ function extractEcmascriptTreeFacts(parsed: ParsedSource | undefined, input: Lan
     collectDiagnostics(parsed.tree.rootNode);
     const uniqueDiagnostics = [...new Set(parserDiagnostics)];
     modules.push({ localId: next("module"), name: "", moduleKind: "file", exported: exports.length > 0, range: range(parsed.tree.rootNode) });
+    const reactRouterDeclaration = uniqueDiagnostics.length === 0
+      ? readReactRouterDeclaration(parsed.tree.rootNode, { imports, bindingSeeds, callSites, containmentScopes })
+      : undefined;
     const facts: ParsedFactsBlob = {
       factsSchemaVersion: input.factsSchemaVersion, factsVersion: input.factsVersion, contentHash: input.contentHash, language: input.language,
       parserIdentity: { language: parsed.adapter.language, ...parsed.adapter.metadata }, parseStatus: parsed.tree.rootNode.hasError || uniqueDiagnostics.length > 0 ? "deterministic_partial" : "complete", parserDiagnostics: uniqueDiagnostics,
       symbols, containmentScopes, imports, exports, references, callSites, bindingSeeds, declaredTypeAnnotations, expressions, members, assignments,
       parameters, returns, constructors, inheritances, implementations, aliases, modules, namespaces,
+      ...(reactRouterDeclaration ? { reactRouterDeclaration } : {}),
       frameworkSyntax: syntax.finish(objectiveSyntaxIsComplete(parsed.tree.rootNode), parsed.tree.rootNode),
     };
     return { kind: "facts", facts };

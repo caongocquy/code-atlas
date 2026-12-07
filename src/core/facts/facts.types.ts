@@ -190,6 +190,15 @@ export type NamespaceFact = {
   range: SourceRangeFact;
 };
 
+/** Literal source evidence only; it does not attest target existence or runtime execution. */
+export type ReactRouterDeclarationFact = {
+  path: string;
+  moduleSpecifier: string;
+  factoryImportId: FactLocalId;
+  routeRange: Required<SourceRangeFact>;
+  lazyImportRange: Required<SourceRangeFact>;
+};
+
 export type ParsedFactsBlob = {
   factsSchemaVersion: string;
   factsVersion: string;
@@ -218,6 +227,8 @@ export type ParsedFactsBlob = {
   modules: readonly ModuleFact[];
   namespaces: readonly NamespaceFact[];
   frameworkSyntax?: ObjectiveSyntax;
+  /** Absent in old blobs and when no bounded declaration is attested. */
+  reactRouterDeclaration?: ReactRouterDeclarationFact;
 };
 
 export type FactBlobKey = string & { readonly __brand: "FactBlobKey" };
