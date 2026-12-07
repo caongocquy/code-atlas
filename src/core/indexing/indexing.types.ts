@@ -158,6 +158,8 @@ export type IndexPipelineOptions = {
   };
   scipIndexer?: ScipIndexer;
   diagnosticTimings?: boolean;
+  /** Internal staging experiment; no graph activation and no extra work on a reused generation. */
+  verifyReactRouterStaging?: boolean;
 };
 
 export type IndexFailure = {
