@@ -51,6 +51,35 @@ const range = (node: Node) => ({
   endLine: node.endPosition.row + 1, endColumn: node.endPosition.column,
 });
 
+function hasUncontestedFactorySpelling(root: Node, callee: Node, factory: ImportFact): boolean {
+  // A recovered/complete CST alone does not enforce ECMAScript early binding
+  // errors, and binding seeds omit some declarations (e.g. destructuring).
+  // Restrict this slice to the imported token and its exact call token only.
+  // Abstain on escaped spelling rather than reconstructing lexical names.
+  let sawImport = false;
+  let sawCall = false;
+  const pending = [root];
+  while (pending.length > 0) {
+    const node = pending.pop()!;
+    if (node.type.includes("identifier")) {
+      if (node.text.includes("\\")) return false;
+      if (node.text === factory.localName) {
+        if (!sawCall && node.startIndex === callee.startIndex && node.endIndex === callee.endIndex) sawCall = true;
+        else {
+          const actual = range(node);
+          const expected = factory.range;
+          if (sawImport || node.parent?.type !== "import_specifier"
+            || actual.startLine !== expected.startLine || actual.startColumn !== expected.startColumn
+            || actual.endLine !== expected.endLine || actual.endColumn !== expected.endColumn) return false;
+          sawImport = true;
+        }
+      }
+    }
+    for (const child of node.namedChildren) pending.push(child);
+  }
+  return sawImport && sawCall;
+}
+
 /** Attests a deliberately narrow declaration form, not reachability or a Component binding. */
 export function readReactRouterDeclaration(
   root: Node,
@@ -78,7 +107,8 @@ export function readReactRouterDeclaration(
     const declarator = children(declaration)[1];
     if (!declarator || !hasTypes(declarator, ["identifier", "=", "call_expression"])) continue;
     const call = declarator.childForFieldName("value");
-    if (!call || !hasTypes(call, ["identifier", "arguments"]) || call.childForFieldName("function")?.text !== factory.localName) continue;
+    const callee = call?.childForFieldName("function");
+    if (!call || !hasTypes(call, ["identifier", "arguments"]) || !callee || callee.text !== factory.localName) continue;
     const exact = range(call);
     if (exact.startLine !== callRange.startLine || exact.startColumn !== callRange.startColumn
       || exact.endLine !== callRange.endLine || exact.endColumn !== callRange.endColumn) continue;
@@ -98,7 +128,7 @@ export function readReactRouterDeclaration(
     const supplier = lazy.childForFieldName("body");
     if (!supplier || !hasTypes(supplier, ["import", "arguments"])) return undefined;
     const moduleSpecifier = plainString(onlyElement(supplier.childForFieldName("arguments"), "(", "string", ")"), reactRouterModulePattern);
-    if (!moduleSpecifier) return undefined;
+    if (!moduleSpecifier || !hasUncontestedFactorySpelling(root, callee, factory)) return undefined;
     return { path: `${parent}/${child}`, moduleSpecifier, factoryImportId: factory.localId,
       routeRange: range(innerObject), lazyImportRange: range(supplier) };
   }

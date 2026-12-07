@@ -64,6 +64,13 @@ test("flattened lookalikes and missing value-import evidence do not attest", () 
     source.replace("createBrowserRouter }", "createBrowserRouter as routerFactory }"),
     source + "\nconst other = createBrowserRouter([]);",
     source + "\nconst createBrowserRouter = 1;",
+    source + "\nfunction createBrowserRouter() {}",
+    source + "\nclass createBrowserRouter {}",
+    source + "\nenum createBrowserRouter { A }",
+    source + "\nconst { createBrowserRouter } = other;",
+    source + "\nconst { p: createBrowserRouter } = other;",
+    source + "\nconst [createBrowserRouter] = other;",
+    source + "\nconst create\\u0042rowserRouter = other;",
     source + "\nif (flag) { var createBrowserRouter; }",
     source + "\nconst broken = ;",
   ]) {
