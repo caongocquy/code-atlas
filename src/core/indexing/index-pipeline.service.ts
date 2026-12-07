@@ -1,3 +1,4 @@
+import { captureReactRouterOccupancy, type ReactRouterOccupancy } from "./react-router-occupancy.js";
 import { readTerminalDependency, isTerminalSpecifier, type TerminalDependency } from "./terminal-dependencies.js";
 import fs from "node:fs/promises";
 import { acquireIndexWriterLock } from "./index-writer-lock.js";
@@ -771,6 +772,16 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
 
     recordIndexWork(counters, "importersInvalidated", plan.importersInvalidated.length);
 
+    const routeOccupancy: Array<{ ownerPath: string; specifier: string; snapshot: readonly ReactRouterOccupancy[] }> = [];
+    if (options.verifyReactRouterStaging) {
+      for (const unit of units) {
+        const declaration = unit.facts.reactRouterDeclaration;
+        if (!declaration) continue;
+        const specifier = declaration.moduleSpecifier;
+        routeOccupancy.push({ ownerPath: unit.relativePath, specifier,
+          snapshot: await captureReactRouterOccupancy(repoPath, unit.relativePath, specifier) });
+      }
+    }
     const generation = createCandidateGeneration(repoId, activeGenerationId, { ...versions, reliabilityVersion: RELIABILITY_VERSION }, bindings);
     store.beginCandidateGeneration(generation);
     store.writeCandidateManifest(generation.manifest);
@@ -1050,6 +1061,11 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
     ])];
     for (const terminal of terminalDependencies) {
       if (JSON.stringify(await readTerminalDependency(repoPath, terminal.ownerPath, terminal.specifier)) !== JSON.stringify(terminal)) throw new SourceRaceError(terminal.relativePath);
+    }
+    for (const observed of routeOccupancy) {
+      const current = await captureReactRouterOccupancy(repoPath, observed.ownerPath, observed.specifier);
+      const changed = current.find((entry, index) => JSON.stringify(entry) !== JSON.stringify(observed.snapshot[index]));
+      if (changed || current.length !== observed.snapshot.length) throw new SourceRaceError(changed?.relativePath ?? observed.ownerPath);
     }
     const publication = store.publishCandidateGeneration(generation.id, { requireGraph: true, requireLexical: true, terminalDependencies, semanticEnabled: semanticCandidate !== undefined || semanticPreserved, graphStaged: true, frameworkStaged: true, reliabilityStaged: true, lexicalStaged: true, semanticStaged: semanticCandidate !== undefined || semanticPreserved, deletedFiles, fileStates, versions: { graph: GRAPH_INDEX_VERSION, lexical: LEXICAL_INDEX_VERSION, ...(semanticCandidate ? { semantic: VECTOR_INDEX_VERSION } : {}) } });
     phaseTimer.record("metadataFileStates", publication.metadataFileStatesMs);
