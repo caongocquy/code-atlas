@@ -92,3 +92,15 @@ test("fresh index persists evidence while old blobs remain unattested until sour
     } finally { await rm(repoPath, { recursive: true, force: true }); }
   }
 });
+
+test("parser-recovered named imports stay unattested", () => {
+  const malformed = 'import { createBrowserRouter, , type RouteObject } from "react-router";';
+  const result = extractParsedFacts({
+    language: "typescript", filePath: "router.ts", source: malformed,
+    contentHash: createFileHash(malformed), factsVersion: FACTS_VERSION, factsSchemaVersion: FACTS_SCHEMA_VERSION,
+  });
+  assert.equal(result.kind, "facts");
+  assert.equal(result.facts.parseStatus, "deterministic_partial");
+  assert.deepEqual(result.facts.imports.map(({ localName, isTypeOnly }) => [localName, isTypeOnly]),
+    [["createBrowserRouter", undefined], ["RouteObject", undefined]]);
+});
