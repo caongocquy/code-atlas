@@ -90,6 +90,8 @@ jobs:
             asset: code-atlas-windows-x64.zip
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 300
+    env:
+      PORTABLE_NODE_VERSION: "24.23.0"
     steps:
       - name: Checkout exact tag
         uses: actions/checkout@v4
@@ -118,7 +120,7 @@ jobs:
       - name: Set up Node.js 24
         uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: ${{ env.PORTABLE_NODE_VERSION }}
 
       - name: Install repository dependencies
         run: |
@@ -199,6 +201,25 @@ jobs:
         run: >-
           node scripts/package-release-bundle.mjs --tool "code-atlas" --bin-name "code-atlas" --package-name "@showdar2112/code-atlas" --package-dir "." --entry "dist/cli.js" --version "${{ needs.metadata.outputs.version }}"
 
+      - name: Verify bundled Node.js version
+        shell: bash
+        run: |
+          node -e '
+            const assert = require("node:assert/strict");
+            const { execFileSync } = require("node:child_process");
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const expected = "v" + process.env.PORTABLE_NODE_VERSION;
+            const bundle = path.resolve(".release/bundle");
+            const runtime = process.platform === "win32" ? "node.exe" : "node";
+            const metadata = JSON.parse(fs.readFileSync(path.join(bundle, "RELEASE.json"), "utf8"));
+            assert.equal(process.version, expected, "Packaging Node.js version differs from the pin");
+            assert.equal(metadata.node, expected, "RELEASE.json Node.js version differs from the pin");
+            assert.equal(metadata.bundledRuntime, runtime, "RELEASE.json bundled runtime filename differs from the platform");
+            assert.equal(execFileSync(path.join(bundle, "runtime", runtime), ["--version"], { encoding: "utf8", timeout: 10000 }).trim(),
+              expected, "Bundled Node.js executable version differs from the pin");
+            console.log("Verified bundled Node.js " + expected);
+          '
       - name: Verify portable runtime feature paths
         run: node scripts/smoke-release-bundle.mjs .release/bundle
 
