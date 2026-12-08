@@ -778,8 +778,10 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
         const declaration = unit.facts.reactRouterDeclaration;
         if (!declaration) continue;
         const specifier = declaration.moduleSpecifier;
-        routeOccupancy.push({ ownerPath: unit.relativePath, specifier,
-          snapshot: await captureReactRouterOccupancy(repoPath, unit.relativePath, specifier) });
+        const snapshot = await captureReactRouterOccupancy(repoPath, unit.relativePath, specifier);
+        const unavailable = snapshot.find(entry => entry.state === "unavailable");
+        if (unavailable || snapshot.length === 0) throw new SourceRaceError(unavailable?.relativePath ?? unit.relativePath);
+        routeOccupancy.push({ ownerPath: unit.relativePath, specifier, snapshot });
       }
     }
     const generation = createCandidateGeneration(repoId, activeGenerationId, { ...versions, reliabilityVersion: RELIABILITY_VERSION }, bindings);

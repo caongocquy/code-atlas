@@ -124,3 +124,34 @@ test("staged real sync rechecks ignored candidate occupancy at publication; norm
     });
   }
 });
+
+test("an oversized ignored directory is unavailable and cannot publish from incomplete staging evidence", async () => {
+  await withRepo(async root => {
+    const initial = await indexRepository(root, { skipGit: true, verifyReactRouterStaging: true });
+    assert.equal(initial.kind, "published", JSON.stringify(initial));
+
+    const directory = path.join(root, "src/OrderRoute");
+    await mkdir(directory);
+    await writeFile(path.join(root, ".gitignore"), "/src/OrderRoute.ts\n/src/OrderRoute/\n");
+    for (let start = 0; start < 4097; start += 32) {
+      await Promise.all(Array.from({ length: Math.min(32, 4097 - start) },
+        (_, offset) => writeFile(path.join(directory, `ignored-${start + offset}`), "")));
+    }
+
+    const occupancy = await captureReactRouterOccupancy(root, registryPath, "./OrderRoute");
+    assert.equal(occupancy.find(entry => entry.relativePath === "src/OrderRoute/index.tsx")?.state, "unavailable");
+    assert.equal(occupancy.find(entry => entry.relativePath === componentPath)?.state, "file");
+
+    await writeFile(path.join(root, registryPath), registry + "\nexport const changed = true;");
+    const staged = await syncRepository(root, { skipGit: true, verifyReactRouterStaging: true });
+    assert.equal(staged.kind, "failed", JSON.stringify(staged));
+    assert.equal(staged.failure.kind, "source_race");
+    const retained = await loadIndexedGraphReadOnly(root);
+    assert.equal(retained.evidenceState.generationId, initial.generationId);
+    assert.equal(retained.evidenceState.freshness, "stale");
+
+    const standard = await syncRepository(root, { skipGit: true });
+    assert.equal(standard.kind, "published", JSON.stringify(standard));
+    assert.notEqual(standard.generationId, initial.generationId);
+  });
+});
