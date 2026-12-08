@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { reactRouterModulePattern } from "../facts/react-router-declaration-fact.js";
 
+const maxDirectoryEntriesPerCapture = 4096;
 const localExtensions = [".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs", ".json"];
 
 type OccupancyState = "missing" | "file" | "directory" | "other" | "symlink" | "nested_repository"
@@ -86,10 +87,21 @@ export async function captureReactRouterOccupancy(
   const base = path.posix.join(path.posix.dirname(ownerPath), specifier);
   const candidates = moduleCandidates(base);
   const listings = new Map<string, Promise<string[]>>();
+  let remainingEntries = maxDirectoryEntriesPerCapture;
+  const readBoundedListing = async (directory: string): Promise<string[]> => {
+    const entries: string[] = [];
+    for await (const entry of await fs.opendir(directory)) {
+      // A partial list cannot establish absence or rule out case conflicts.
+      if (remainingEntries === 0) throw new Error("React Router occupancy scan limit exceeded");
+      remainingEntries--;
+      entries.push(entry.name);
+    }
+    return entries;
+  };
   const list = (directory: string) => {
     const previous = listings.get(directory);
     if (previous) return previous;
-    const pending = fs.readdir(directory);
+    const pending = readBoundedListing(directory);
     listings.set(directory, pending);
     return pending;
   };
