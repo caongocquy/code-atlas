@@ -91,7 +91,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 300
     env:
-      PORTABLE_NODE_VERSION: "24.23.0"
+      PORTABLE_NODE_VERSION: "24.24.0"
     steps:
       - name: Checkout exact tag
         uses: actions/checkout@v4
