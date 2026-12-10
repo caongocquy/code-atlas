@@ -18,7 +18,7 @@ All notable changes to CodeAtlas are documented here.
 ### CLI and distribution
 
 - Allow reconnecting stale integrations from the integration picker.
-- Portable archives pin and verify the bundled Node.js 24.23.0 runtime before packaging.
+- Portable archives pin and verify the bundled Node.js 24.24.0 runtime before packaging.
 
 ## [1.6.3] - 2026-10-13
 
