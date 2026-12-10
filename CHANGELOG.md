@@ -4,6 +4,22 @@ All notable changes to CodeAtlas are documented here.
 
 ## [Unreleased]
 
+## [1.7.0] - Unreleased
+
+### MCP
+
+- Add opt-in compact, focused, and full MCP responses with section and relation selection, byte budgets, approximate token estimates, and explicit continuation. Requests without response options keep the legacy behavior.
+
+### Code navigation
+
+- Improve call targets using lexical scopes, named imports and re-exports, and parser-proven method bindings.
+- Improve Next.js Pages route discovery using package evidence and statically proven single-segment dynamic routes. Experimental React Router staging is not exposed through MCP or the public graph.
+
+### CLI and distribution
+
+- Allow reconnecting stale integrations from the integration picker.
+- Portable archives pin and verify the bundled Node.js 24.24.0 runtime before packaging.
+
 ## [1.6.3] - 2026-10-13
 
 ### CLI fixes
