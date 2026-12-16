@@ -1,0 +1,107 @@
+name: CA-02 proposed integration target diagnostic (non-release)
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ca02-requalify-current-target.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  raw-comparison:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    env:
+      PROPOSED_BASE: e36d47ceeed2c617d3a5417d5a8ec65f9570b582
+      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      EVENT_BASE: ${{ github.event.pull_request.base.sha || '' }}
+      CODE_ATLAS_EVAL_OFFLINE: '1'
+    steps:
+      - name: Checkout exact candidate
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          path: candidate
+          fetch-depth: 0
+      - name: Checkout exact proposed target
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PROPOSED_BASE }}
+          path: baseline
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.3'
+      - name: Verify immutable revisions and locked inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .evidence
+          test "$(git -C baseline rev-parse HEAD)" = "$PROPOSED_BASE"
+          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_SHA"
+          if [[ -n "$EVENT_BASE" ]]; then test "$EVENT_BASE" = "$PROPOSED_BASE"; fi
+          git -C candidate merge-base --is-ancestor "$PROPOSED_BASE" HEAD
+          git -C candidate diff --exit-code "$PROPOSED_BASE" -- package.json pnpm-lock.yaml scripts/parser-sources.json scripts/compare-ca01-tests.mjs scripts/run-ca01-suite.mjs scripts/ca01-test-reporter.mjs
+          printf 'proposed_base=%s\ncandidate=%s\nrelease_authorization=false\n' "$PROPOSED_BASE" "$CANDIDATE_SHA" > .evidence/revisions.txt
+      - name: Install and build both revisions
+        shell: bash
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack prepare pnpm@11.22.0 --activate
+          for dir in baseline candidate; do
+            (cd "$dir" && pnpm install --frozen-lockfile && node scripts/parser-distribution.mjs prepare --build-missing && pnpm build)
+          done
+      - name: Capture complete suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence_root="$PWD/.evidence"
+          for dir in baseline candidate; do
+            (
+              cd "$dir"
+              mkdir -p node_modules/.bin
+              chmod +x dist/cli.js
+              ln -sf "$PWD/dist/cli.js" node_modules/.bin/code-atlas
+              export CODE_ATLAS_CLI="$PWD/node_modules/.bin/code-atlas"
+              export PATH="$PWD/node_modules/.bin:$PATH"
+              node scripts/run-ca01-suite.mjs "$evidence_root/$dir"
+            )
+          done
+      - name: Require raw differential and both strict-green suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          node baseline/scripts/compare-ca01-tests.mjs \
+            "$PWD/.evidence/baseline" "$PWD/.evidence/candidate" "$PWD/.evidence/comparison.json" \
+            "$PWD/baseline" "$PWD/candidate" "$(node -p 'require("node:os").tmpdir()')"
+          node --input-type=module -e 'import fs from "node:fs";const r=JSON.parse(fs.readFileSync(".evidence/comparison.json","utf8"));if(!r.strictGreen.baseline||!r.strictGreen.candidate||!r.differentialPass)throw new Error("Proposed target diagnostic failed");'
+      - name: Record identity drift for review only
+        if: always()
+        shell: bash
+        run: |
+          if [[ -s .evidence/baseline.jsonl && -s .evidence/candidate.jsonl ]]; then
+            node baseline/scripts/ca01-test-identity-audit.mjs .evidence/baseline.jsonl .evidence/candidate.jsonl .evidence/identity-audit.json
+          fi
+      - name: Record non-release diagnostic summary
+        if: always()
+        shell: bash
+        run: |
+          echo '## Proposed target diagnostic — NOT RELEASE AUTHORIZATION' >> "$GITHUB_STEP_SUMMARY"
+          if [[ -s .evidence/revisions.txt ]]; then cat .evidence/revisions.txt >> "$GITHUB_STEP_SUMMARY"; fi
+          if [[ -s .evidence/comparison.json ]]; then
+            node --input-type=module -e 'import fs from "node:fs";const r=JSON.parse(fs.readFileSync(".evidence/comparison.json","utf8"));fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,JSON.stringify({strictGreen:r.strictGreen,differentialPass:r.differentialPass,baseline:r.baseline,candidate:r.candidate,missingTests:r.missingTests.length,addedFailures:r.addedFailures.length,changedFailures:r.changedFailures.length,releaseAuthorization:false},null,2)+"\n");'
+          else
+            echo 'Incomplete comparison: NO-GO.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload complete diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ca02-proposed-target-linux-node22
+          path: .evidence/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30

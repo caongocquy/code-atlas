@@ -87,6 +87,22 @@ function parseConfig(bytes: Buffer, kind: FrameworkConfigInput["kind"], relative
   return values as Readonly<Record<string, FrameworkConfigValue>>;
 }
 
+/** A deliberately small, non-executable subset: a sole default-exported literal. */
+function parseLiteralNextConfig(bytes: Buffer): FrameworkConfigInput["objectiveValues"] | undefined {
+  if (bytes.length > 8192) return undefined;
+  let source: string;
+  try { source = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+  catch { return undefined; }
+  if (/^\s*export\s+default\s*\{\s*\}\s*;?\s*$/.test(source)) return {};
+  const list = /^\s*export\s+default\s*\{\s*pageExtensions\s*:\s*\[([^\]]*)\]\s*,?\s*\}\s*;?\s*$/.exec(source)?.[1];
+  if (list === undefined) return undefined;
+  const segments = list.replace(/,\s*$/, "").split(",");
+  if (segments.length > 32) return undefined;
+  const extensions = segments.map((part) => /^\s*(["'])([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)\1\s*$/.exec(part)?.[2]);
+  if (extensions.some((value) => value === undefined || value.length > 64) || new Set(extensions).size !== extensions.length) return undefined;
+  return { pageExtensions: extensions as string[] };
+}
+
 export async function acquireFrameworkConfig(
   repoPath: string, relativePath: string, kind: FrameworkConfigInput["kind"], expectedHash: string,
   reader: ConfigByteReader = file => readConfigBytes(path.join(repoPath, file)),
@@ -96,14 +112,15 @@ export async function acquireFrameworkConfig(
     throw new ConfigAcquisitionError("config_invalid_structure", relativePath);
   }
   const supported = kind === "package" || kind === "tsconfig" || kind === "jsconfig";
-  if (!supported) return { relativePath, kind, contentHash: expectedHash, objectiveValues: {}, complete: false };
+  const literalNext = kind === "next" && relativePath === "next.config.mjs";
+  if (!supported && !literalNext) return { relativePath, kind, contentHash: expectedHash, objectiveValues: {}, complete: false };
   const before = await reader(relativePath);
   if (before.length > MAX_CONFIG_BYTES) throw new ConfigAcquisitionError("config_too_large", relativePath);
   const contentHash = createHash("sha256").update(before).digest("hex");
   if (contentHash !== expectedHash) throw new ConfigAcquisitionError("config_changed", relativePath);
-  const objectiveValues = parseConfig(before, kind, relativePath);
+  const objectiveValues = literalNext ? parseLiteralNextConfig(before) : parseConfig(before, kind, relativePath);
   const after = await reader(relativePath);
   if (after.length > MAX_CONFIG_BYTES) throw new ConfigAcquisitionError("config_too_large", relativePath);
   if (!before.equals(after)) throw new ConfigAcquisitionError("config_changed", relativePath);
-  return { relativePath, kind, contentHash, objectiveValues, complete: supported };
+  return { relativePath, kind, contentHash, objectiveValues: objectiveValues ?? {}, complete: objectiveValues !== undefined };
 }

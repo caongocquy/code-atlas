@@ -30,6 +30,7 @@ type SyntaxNode = {
   text: string;
   isMissing?: boolean;
   parent?: SyntaxNode | null;
+  previousNamedSibling: SyntaxNode | null;
   children: readonly SyntaxNode[];
   namedChildren: readonly SyntaxNode[];
   childForFieldName(name: string): SyntaxNode | null;
@@ -54,10 +55,11 @@ const range = (node: SyntaxNode): SourceRangeFact => ({
 
 function isDirective(node: SyntaxNode): boolean {
   if (node.type !== "expression_statement" || node.namedChildren[0]?.type !== "string") return false;
-  const parent = node.parent;
-  if (!parent) return false;
-  const index = parent.namedChildren.indexOf(node);
-  return index >= 0 && parent.namedChildren.slice(0, index).every((item) => item.type === "expression_statement" && item.namedChildren[0]?.type === "string");
+  if (!node.parent) return false;
+  for (let previous = node.previousNamedSibling; previous; previous = previous.previousNamedSibling) {
+    if (previous.type !== "expression_statement" || previous.namedChildren[0]?.type !== "string") return false;
+  }
+  return true;
 }
 
 function descendants(node: SyntaxNode): SyntaxNode[] {
@@ -78,13 +80,6 @@ function isDartGenericInvocation(node: SyntaxNode): boolean {
     && node.namedChildren.at(-1)?.type === "record_literal";
 }
 
-function previousNamedSibling(node: SyntaxNode): SyntaxNode | undefined {
-  const siblings = node.parent?.namedChildren;
-  if (!siblings) return undefined;
-  const index = siblings.indexOf(node);
-  return index > 0 ? siblings[index - 1] : undefined;
-}
-
 function isDartInvocationSelector(node: SyntaxNode): boolean {
   return node.type === "selector" && node.namedChildren.some((child) => child.type === "argument_part");
 }
@@ -93,7 +88,7 @@ function dartSelectorName(node: SyntaxNode): string | undefined {
   const member = node.namedChildren.find((child) => child.type.includes("assignable_selector"));
   const ownName = member ? firstDescendant(member, isIdentifier) : undefined;
   if (ownName) return ownName.text;
-  const previous = previousNamedSibling(node);
+  const previous = node.previousNamedSibling;
   return previous?.type === "selector" ? dartSelectorName(previous) : previous?.text;
 }
 
@@ -289,7 +284,7 @@ export function createObjectiveSyntaxCollector() {
         if (value !== source) observation.children = nearestObservations(value).map((item) => item.id);
         observation.children = observation.children.filter((id) => id !== observation.id);
         if (source.type === "selector") {
-          const receiver = previousNamedSibling(source);
+          const receiver = source.previousNamedSibling;
           observation.receiverId = receiver ? nearestObservations(receiver)[0]?.id : undefined;
         }
       }
@@ -305,7 +300,7 @@ export function createObjectiveSyntaxCollector() {
         const callable = source.childForFieldName("function");
         const receiver = callable?.childForFieldName("object")
           ?? source.childForFieldName("object")
-          ?? (source.type === "selector" ? previousNamedSibling(source) : undefined);
+          ?? (source.type === "selector" ? source.previousNamedSibling : undefined);
         observation.receiverId = receiver ? nearestObservations(receiver)[0]?.id : undefined;
         const typeArguments = source.childForFieldName("type_arguments")
           ?? firstDescendant(source, (candidate) => candidate.type === "type_arguments");

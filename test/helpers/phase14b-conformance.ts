@@ -1,4 +1,6 @@
 import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
 import { readFile } from "node:fs/promises";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
 
@@ -367,12 +369,18 @@ export async function runPhase14bFixture(
 
 export async function runConcurrentPhase14bFixtures(languages: readonly [LanguageId, LanguageId]): Promise<readonly ParallelFixtureResult[]> {
   const barrier = new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT);
-  const workers = languages.map((language) => new Worker(new URL("./phase14b-conformance.ts", import.meta.url), {
-    type: "module",
-    execArgv: process.execArgv,
-    workerData: { kind: "phase14b-conformance", language, barrier } satisfies ParallelWorkerData,
-  }));
+  // Node 24 test processes may expose process-only flags in execArgv.
+  // Workers only need the pinned TypeScript loader, not those runtime flags.
+  const loader = pathToFileURL(createRequire(import.meta.url).resolve("tsx/esm")).href;
+  const workers: Worker[] = [];
   try {
+    for (const language of languages) {
+      workers.push(new Worker(new URL("./phase14b-conformance.ts", import.meta.url), {
+        type: "module",
+        execArgv: ["--import", loader],
+        workerData: { kind: "phase14b-conformance", language, barrier } satisfies ParallelWorkerData,
+      }));
+    }
     return await Promise.all(workers.map(waitForParallelWorker));
   } finally {
     await Promise.all(workers.map((worker) => worker.terminate()));
@@ -421,6 +429,9 @@ function monotonicMillis(): number {
 
 async function runParallelWorker(data: ParallelWorkerData): Promise<void> {
   const barrier = new Int32Array(data.barrier);
+  // Measure the in-flight job from arrival. A woken worker can be
+  // rescheduled after its peer has already finished resolving the fixture.
+  const startedAt = monotonicMillis();
   const count = Atomics.add(barrier, 0, 1) + 1;
   Atomics.notify(barrier, 0);
   if (count < 2) {
@@ -431,7 +442,6 @@ async function runParallelWorker(data: ParallelWorkerData): Promise<void> {
       Atomics.wait(barrier, 0, 1, remaining);
     }
   }
-  const startedAt = monotonicMillis();
   const result = await runPhase14bFixture(data.language, { memoMode: "cold", parallel: false });
   const message: ParallelWorkerMessage = { kind: "result", language: data.language, startedAt, finishedAt: monotonicMillis(), projection: fixtureProjection(result) };
   parentPort?.postMessage(message);

@@ -90,6 +90,8 @@ jobs:
             asset: code-atlas-windows-x64.zip
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 300
+    env:
+      PORTABLE_NODE_VERSION: "24.24.0"
     steps:
       - name: Checkout exact tag
         uses: actions/checkout@v4
@@ -113,11 +115,12 @@ jobs:
           git show FETCH_HEAD:scripts/smoke-release-bundle.mjs > scripts/smoke-release-bundle.mjs
           git show FETCH_HEAD:scripts/onnx-darwin-x64.mjs > scripts/onnx-darwin-x64.mjs
           git show FETCH_HEAD:scripts/build-onnx-darwin-x64.mjs > scripts/build-onnx-darwin-x64.mjs
+          git show FETCH_HEAD:scripts/checkout-onnx-source.sh > scripts/checkout-onnx-source.sh
 
       - name: Set up Node.js 24
         uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: ${{ env.PORTABLE_NODE_VERSION }}
 
       - name: Install repository dependencies
         run: |
@@ -161,12 +164,10 @@ jobs:
           key: onnx-1.30.0-f2c39fe2f838cf35ce7da92824f5a5e3ee6e88a7-macos15-x64-coreml-webgpu-cmake3.31.8-minos13.5-v2
       - name: Check out exact ONNX Runtime source and submodules
         if: matrix.platform == 'darwin' && matrix.arch == 'x64' && steps.onnx-cache.outputs.cache-hit != 'true'
-        uses: actions/checkout@v4
-        with:
-          repository: microsoft/onnxruntime
-          ref: f2c39fe2f838cf35ce7da92824f5a5e3ee6e88a7
-          submodules: recursive
-          path: .onnx-source
+        shell: bash
+        env:
+          CODE_ATLAS_ONNX_SOURCE_MIRROR: ${{ vars.CODE_ATLAS_ONNX_SOURCE_MIRROR }}
+        run: bash scripts/checkout-onnx-source.sh .onnx-source f2c39fe2f838cf35ce7da92824f5a5e3ee6e88a7 1.30.0
       - name: Build full ONNX Runtime 1.30.0 macOS x64 payload
         if: matrix.platform == 'darwin' && matrix.arch == 'x64' && steps.onnx-cache.outputs.cache-hit != 'true'
         shell: bash
@@ -200,6 +201,25 @@ jobs:
         run: >-
           node scripts/package-release-bundle.mjs --tool "code-atlas" --bin-name "code-atlas" --package-name "@showdar2112/code-atlas" --package-dir "." --entry "dist/cli.js" --version "${{ needs.metadata.outputs.version }}"
 
+      - name: Verify bundled Node.js version
+        shell: bash
+        run: |
+          node -e '
+            const assert = require("node:assert/strict");
+            const { execFileSync } = require("node:child_process");
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const expected = "v" + process.env.PORTABLE_NODE_VERSION;
+            const bundle = path.resolve(".release/bundle");
+            const runtime = process.platform === "win32" ? "node.exe" : "node";
+            const metadata = JSON.parse(fs.readFileSync(path.join(bundle, "RELEASE.json"), "utf8"));
+            assert.equal(process.version, expected, "Packaging Node.js version differs from the pin");
+            assert.equal(metadata.node, expected, "RELEASE.json Node.js version differs from the pin");
+            assert.equal(metadata.bundledRuntime, runtime, "RELEASE.json bundled runtime filename differs from the platform");
+            assert.equal(execFileSync(path.join(bundle, "runtime", runtime), ["--version"], { encoding: "utf8", timeout: 10000 }).trim(),
+              expected, "Bundled Node.js executable version differs from the pin");
+            console.log("Verified bundled Node.js " + expected);
+          '
       - name: Verify portable runtime feature paths
         run: node scripts/smoke-release-bundle.mjs .release/bundle
 

@@ -9,6 +9,7 @@ import { extractParsedFacts } from "../../src/core/facts/facts-extractor.js";
 import { indexRepository } from "../../src/core/indexing/index-pipeline.service.js";
 import { getRepositoryIdentity } from "../../src/core/repository/repository-identity.js";
 import { AtlasStore } from "../../src/storage/atlas/atlas.store.js";
+import { countCallsitesByLine, lineKey, summarizeLineEvidence } from "./evidence-attribution.js";
 
 type CallEvidence = {
   from: string;
@@ -24,6 +25,7 @@ type ReviewItem = {
   column: number;
   calleeText: string;
   sourceExcerpt: string;
+  predictionsAttributable: boolean;
   predictedTargets: CallEvidence[];
   review: { status: "pending"; expectedTargets: null; reviewer: null; notes: null };
 };
@@ -119,7 +121,7 @@ for (const edge of graph.edges.filter((item) => item.type === "calls")) {
   const from = nodes.get(edge.from), to = nodes.get(edge.to);
   if (!from || !to) continue;
   for (const evidence of edge.resolution?.evidence ?? []) {
-    const key = `${evidence.sourceUnit}:${evidence.startLine}`;
+    const key = lineKey({ file: evidence.sourceUnit, line: evidence.startLine });
     const matches = predictions.get(key) ?? [];
     matches.push({
       from: from.qualifiedName ?? from.name,
@@ -131,31 +133,27 @@ for (const edge of graph.edges.filter((item) => item.type === "calls")) {
     predictions.set(key, matches);
   }
 }
-const byLine = new Map<string, number>();
-for (const item of sites) {
-  const key = `${item.file}:${item.line}`;
-  byLine.set(key, (byLine.get(key) ?? 0) + 1);
-}
+const byLine = countCallsitesByLine(sites);
 const entries: ReviewItem[] = sites.map((site) => {
-  const key = `${site.file}:${site.line}`;
+  const key = lineKey(site);
+  const predictionsAttributable = byLine.get(key) === 1;
   return {
     id: sha256([site.file, site.line, site.column, site.calleeText].join("|")).slice(0, 20),
     ...site,
     // Line-level provenance is ambiguous with multiple callsites per line.
-    predictedTargets: (byLine.get(key) ?? 0) === 1
+    predictionsAttributable,
+    predictedTargets: predictionsAttributable
       ? [...new Map((predictions.get(key) ?? []).map((candidate) => [JSON.stringify(candidate), candidate])).values()]
         .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))
       : [],
     review: { status: "pending", expectedTargets: null, reviewer: null, notes: null },
   };
 }).sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column || a.id.localeCompare(b.id));
-const ambiguousSites = entries.filter((site) => (byLine.get(`${site.file}:${site.line}`) ?? 0) > 1).length;
+const lineEvidenceCoverage = summarizeLineEvidence(byLine, predictions.keys());
 const graphCalls = graph.edges.filter((edge) => edge.type === "calls");
 const graphEvidenceCount = graphCalls.reduce((count, edge) => count + (edge.resolution?.evidence.length ?? 0), 0);
-const parsedLines = new Set(sites.map((site) => `${site.file}:${site.line}`));
-const graphEvidenceMatchingParsedLines = [...predictions.keys()].filter((key) => parsedLines.has(key)).length;
 const packet = {
-  schemaVersion: "ca02-realworld-review-v1",
+  schemaVersion: "ca02-realworld-review-v2",
   provenance: { sourceRepository, commitSha, includedFiles: accepted, extractor: "Code Atlas HEAD" },
   summary: {
     fileCount: accepted.length,
@@ -165,10 +163,11 @@ const packet = {
     resolutionCoverage,
     resolutionReasonHistogram: Object.fromEntries(Object.entries(resolutionReasonHistogram).sort(([a], [b]) => a.localeCompare(b))),
     parserToResolverMissingDecisions: sites.length - resolutionCoverage.calls,
-    resolvedDecisionsWithoutPublishedEdges: Math.max(0, resolutionCoverage.resolvedCalls - graphCalls.length),
+    resolvedDecisionsWithoutPublishedEdges: lineEvidenceCoverage.resolvedDecisionsWithoutPublishedEdges,
     graphEdgeEvidenceRecords: graphEvidenceCount,
-    graphEvidenceMatchingParsedLines,
-    ambiguousSameLineCallsites: ambiguousSites,
+    graphEvidenceMatchingParsedLines: lineEvidenceCoverage.evidenceLinesMatchingParsedLines,
+    ambiguousSameLineCallsites: lineEvidenceCoverage.ambiguousLineCallsites,
+    lineEvidenceCoverage,
     parseDiagnosticFiles: parseDiagnostics.length,
     reviewCompleted: 0,
     metrics: null,
@@ -176,7 +175,7 @@ const packet = {
   },
   parseDiagnostics,
   sites: entries,
-  methodology: "Reviewer must inspect source and resolve every callsite independently. A single line with multiple sites is unscored until site-level provenance can be attributed. No TP/FP/FN or precision/recall before adjudication.",
+  methodology: "Reviewer must inspect source and resolve every callsite independently. A single line with multiple sites is unscored until site-level provenance can be attributed. Compact provenance and distinct edges cannot establish per-decision publication loss; that measurement is null. No TP/FP/FN or precision/recall before adjudication.",
 };
 // Keep the full census for source-level recall auditing, but provide a bounded
 // review subset so reviewers do not need to annotate thousands of callsites.

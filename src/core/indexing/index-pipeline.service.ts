@@ -1,3 +1,4 @@
+import { captureReactRouterOccupancy, type ReactRouterOccupancy } from "./react-router-occupancy.js";
 import { readTerminalDependency, isTerminalSpecifier, type TerminalDependency } from "./terminal-dependencies.js";
 import fs from "node:fs/promises";
 import { acquireIndexWriterLock } from "./index-writer-lock.js";
@@ -48,7 +49,8 @@ import { createResolutionScope } from "./invalidation-planner.js";
 import type { IndexPipelineOptions, IndexingChanges, IndexRunOutcome, IndexFailure, IndexedSourceUnit, IndexDiagnosticPhase, IndexDiagnosticTimings, PublishedIndexRun } from "./indexing.types.js";
 import { materializeFrameworkConfig, type FrameworkConfigInput } from "../framework/framework-config.js";
 import { analyzeFramework, builtinFrameworkAdapters, detectFrameworks, expandFrameworkAnalyzePaths } from "../framework/framework-registry.js";
-import { planFrameworkInvalidation } from "../framework/framework-invalidation.js";
+import { legacyNextRouteOwners, planFrameworkInvalidation, untrackedNextConventionOwners } from "../framework/framework-invalidation.js";
+import { nextPagesShapeInputs } from "../framework/next-pages-convention.js";
 import type { FrameworkAnalysisContext, FrameworkConfigFact } from "../framework/framework.types.js";
 import { frameworkMaterializationContributions } from "../reliability/reliability-incremental.js";
 import { embeddingProviderIdentity, hasVectorStoreGeneration, semanticGenerationIdentity } from "../semantic/provider-identity.js";
@@ -537,6 +539,7 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
     const graphProvenanceComplete = !activeGraph.edges.some((edge) =>
       ["calls", "references", "extends", "implements"].includes(edge.type) && edge.resolution === undefined);
     const activeFramework = store.loadFramework(repoId);
+    const legacyNextRoutes = [...legacyNextRouteOwners(activeFramework), ...untrackedNextConventionOwners(activeFramework, sourcePaths)];
     // Evidence completeness is independent of snapshot usability. Published
     // unsupported constructs stay incomplete and current until an input changes.
     let frameworkCompatible = false;
@@ -558,7 +561,7 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
       && activeSemanticEnabled && !semanticFullRebuild && semanticDirtyPaths.size === 0
       && await options.semanticProviders.embeddingProvider.isAvailable()
       && await options.semanticProviders.vectorStore.isAvailable());
-    if (!forceRebuild && !graphVersionChanged && scipInputsReadable && scipStatusBeforeRun !== "failed"
+    if (legacyNextRoutes.length === 0 && !forceRebuild && !graphVersionChanged && scipInputsReadable && scipStatusBeforeRun !== "failed"
       && previousTerminals !== undefined && terminalDirtyOwners.size === 0
       && manifestInputsCompatible && versionCompatible && semanticCompatible && lexicalDirtyPaths.size === 0
       && changes.addedFiles.length === 0 && changes.changedFiles.length === 0 && changes.deletedFiles.length === 0) {
@@ -769,6 +772,18 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
 
     recordIndexWork(counters, "importersInvalidated", plan.importersInvalidated.length);
 
+    const routeOccupancy: Array<{ ownerPath: string; specifier: string; snapshot: readonly ReactRouterOccupancy[] }> = [];
+    if (options.verifyReactRouterStaging) {
+      for (const unit of units) {
+        const declaration = unit.facts.reactRouterDeclaration;
+        if (!declaration) continue;
+        const specifier = declaration.moduleSpecifier;
+        const snapshot = await captureReactRouterOccupancy(repoPath, unit.relativePath, specifier);
+        const unavailable = snapshot.find(entry => entry.state === "unavailable");
+        if (unavailable || snapshot.length === 0) throw new SourceRaceError(unavailable?.relativePath ?? unit.relativePath);
+        routeOccupancy.push({ ownerPath: unit.relativePath, specifier, snapshot });
+      }
+    }
     const generation = createCandidateGeneration(repoId, activeGenerationId, { ...versions, reliabilityVersion: RELIABILITY_VERSION }, bindings);
     store.beginCandidateGeneration(generation);
     store.writeCandidateManifest(generation.manifest);
@@ -839,6 +854,8 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
     const previousFramework = activeFramework;
     const changedConfigPaths = new Set([...changes.addedFiles, ...changes.changedFiles, ...changes.deletedFiles].filter((file) => frameworkConfig.some((item) => item.relativePath === file) || previousFramework?.config.some((item) => item.relativePath === file)));
     const changedInputKeys = new Set([
+      ...[...changes.addedFiles, ...changes.changedFiles, ...changes.deletedFiles]
+        .flatMap(nextPagesShapeInputs),
       ...(previousFramework?.config ?? []).filter((item) => changedConfigPaths.has(item.relativePath)).map((item) => item.inputKey),
       ...frameworkConfig.filter((item) => changedConfigPaths.has(item.relativePath)).map((item) => item.inputKey),
       // Framework dependencies also reference consulted facts from other files.
@@ -848,7 +865,7 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
         .map((file) => `facts:${file}`),
     ]);
     const frameworkInvalidation = planFrameworkInvalidation({
-      paths: [...new Set([...changes.addedFiles, ...changes.changedFiles, ...changes.deletedFiles, ...terminalDirtyOwners])],
+      paths: [...new Set([...changes.addedFiles, ...changes.changedFiles, ...changes.deletedFiles, ...terminalDirtyOwners, ...legacyNextRoutes])],
       allPaths: [...new Set([...currentFiles.keys(), ...changes.deletedFiles])],
       changedInputKeys,
       changedLookupKeys: frameworkChangedLookupKeys(previousFramework, frameworkFacts, changes, previousGraph),
@@ -1046,6 +1063,11 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
     ])];
     for (const terminal of terminalDependencies) {
       if (JSON.stringify(await readTerminalDependency(repoPath, terminal.ownerPath, terminal.specifier)) !== JSON.stringify(terminal)) throw new SourceRaceError(terminal.relativePath);
+    }
+    for (const observed of routeOccupancy) {
+      const current = await captureReactRouterOccupancy(repoPath, observed.ownerPath, observed.specifier);
+      const changed = current.find((entry, index) => JSON.stringify(entry) !== JSON.stringify(observed.snapshot[index]));
+      if (changed || current.length !== observed.snapshot.length) throw new SourceRaceError(changed?.relativePath ?? observed.ownerPath);
     }
     const publication = store.publishCandidateGeneration(generation.id, { requireGraph: true, requireLexical: true, terminalDependencies, semanticEnabled: semanticCandidate !== undefined || semanticPreserved, graphStaged: true, frameworkStaged: true, reliabilityStaged: true, lexicalStaged: true, semanticStaged: semanticCandidate !== undefined || semanticPreserved, deletedFiles, fileStates, versions: { graph: GRAPH_INDEX_VERSION, lexical: LEXICAL_INDEX_VERSION, ...(semanticCandidate ? { semantic: VECTOR_INDEX_VERSION } : {}) } });
     phaseTimer.record("metadataFileStates", publication.metadataFileStatesMs);

@@ -28,11 +28,17 @@ function diagnostic(evidence: FrameworkEvidence, code: FrameworkDiagnostic["code
   return { code, outcome, framework: evidence.framework, capability: evidence.capability, relativePath: evidence.relativePath, strategy: evidence.strategy, evidenceIds: [evidence.evidenceId], refs: refs(evidence.refs), reason };
 }
 
-function ownerPaths(value: { refs: readonly FrameworkEvidenceRef[] }): Set<string> {
-  return new Set(value.refs.map((ref) => ref.relativePath));
+function ownerPaths(value: FrameworkProvenance): Set<string> {
+  // A Next manifest proves the route convention but does not own the route.
+  // The adapter's explicit manifest dependency handles configuration changes.
+  const nextRoute = value.framework === "next" && value.adapterId === "react-next" && value.strategy === "next-route-convention";
+  return new Set(value.refs.filter((ref) => !(nextRoute && (
+    (ref.relativePath === "package.json" && ref.inputKey.startsWith("package:package.json:"))
+    || (/^next\.config\.(?:js|mjs|ts)$/.test(ref.relativePath) && ref.inputKey.startsWith(`next:${ref.relativePath}:`))
+  ))).map((ref) => ref.relativePath));
 }
 
-function contributesTo(value: { refs: readonly FrameworkEvidenceRef[] }, paths: ReadonlySet<string>): boolean {
+function contributesTo(value: FrameworkProvenance, paths: ReadonlySet<string>): boolean {
   return [...ownerPaths(value)].some((path) => paths.has(path));
 }
 
@@ -550,7 +556,11 @@ export function analyzeFramework(ctx: FrameworkAnalysisContext, adapters: readon
     && ctx.detections.every((detection) => detection.complete)
     && [...mergedDependencies.values()].every((dependency) => dependency.complete);
   const normalizedCoverage = sorted([...coverage.values()], (item) => `${item.framework}:${item.capability}:${item.relativePath}:${item.strategy}:${item.outputKind}:${item.kind}`);
-  return { ...materialized, entities: sorted([...mergedEntities.values()], (item) => frameworkEntityKey(item.ref)), relationships: sorted([...mergedRelationships.values()], (item) => JSON.stringify([frameworkSubjectKey(item.source), frameworkSubjectKey(item.target), item.relationKind])), classifications: sorted([...mergedClassifications.values()], (item) => JSON.stringify([frameworkSubjectKey(item.subject), item.classificationKind])), diagnostics: mergedDiagnostics, coverage: normalizedCoverage, dependencies: sorted([...mergedDependencies.values()], (item) => JSON.stringify([item.framework, item.scope, item.ownerPath, item.inputKeys, item.lookupKeys])), complete: materialized.complete && mergedDiagnostics.length === 0 && reusedDiagnostics.length === 0 && reusedComplete && !hasIncompleteDetectionInputs(ctx.detections, normalizedCoverage) && !hasIncompleteCoverage(normalizedCoverage) };
+  // A delta can omit capabilities supplied by valid retained owners.
+  // Reject incomplete fresh evidence locally; check repository detection
+  // requirements only against the final, merged coverage.
+  const freshEvidenceComplete = materialized.diagnostics.length === 0 && !hasIncompleteCoverage(materialized.coverage);
+  return { ...materialized, entities: sorted([...mergedEntities.values()], (item) => frameworkEntityKey(item.ref)), relationships: sorted([...mergedRelationships.values()], (item) => JSON.stringify([frameworkSubjectKey(item.source), frameworkSubjectKey(item.target), item.relationKind])), classifications: sorted([...mergedClassifications.values()], (item) => JSON.stringify([frameworkSubjectKey(item.subject), item.classificationKind])), diagnostics: mergedDiagnostics, coverage: normalizedCoverage, dependencies: sorted([...mergedDependencies.values()], (item) => JSON.stringify([item.framework, item.scope, item.ownerPath, item.inputKeys, item.lookupKeys])), complete: freshEvidenceComplete && mergedDiagnostics.length === 0 && reusedDiagnostics.length === 0 && reusedComplete && !hasIncompleteDetectionInputs(ctx.detections, normalizedCoverage) && !hasIncompleteCoverage(normalizedCoverage) };
 }
 
 export const builtinFrameworkAdapters: readonly FrameworkSemanticAdapter[] = [flutterAdapter, nestjsAdapter, reactNextAdapter, springAdapter];

@@ -43,6 +43,8 @@ export type ImportFact = {
   moduleSpecifier: string;
   importedName?: string;
   localName?: string;
+  /** Named ECMAScript import syntax only. Absent in legacy facts or when not attested. */
+  isTypeOnly?: boolean;
   kind: string;
   range: SourceRangeFact;
 };
@@ -69,6 +71,8 @@ export type CallSiteFact = {
   calleeText: string;
   callerId?: FactLocalId;
   scopeId?: FactLocalId;
+  /** Parser-proven, initialized const arrow binding for a direct bare call. */
+  immutableArrowBindingId?: FactLocalId;
   range: SourceRangeFact;
 };
 
@@ -104,6 +108,8 @@ export type MemberFact = {
   memberName: string;
   memberKind: "field" | "method" | "property";
   access: "instance" | "static" | "extension";
+  /** Parser-proven direct call of an ordinary private instance method on this. */
+  privateThisMethod?: { ownerScopeId: FactLocalId; declarationRange: SourceRangeFact };
   range: SourceRangeFact;
 };
 
@@ -184,6 +190,15 @@ export type NamespaceFact = {
   range: SourceRangeFact;
 };
 
+/** Literal source evidence only; it does not attest target existence or runtime execution. */
+export type ReactRouterDeclarationFact = {
+  path: string;
+  moduleSpecifier: string;
+  factoryImportId: FactLocalId;
+  routeRange: Required<SourceRangeFact>;
+  lazyImportRange: Required<SourceRangeFact>;
+};
+
 export type ParsedFactsBlob = {
   factsSchemaVersion: string;
   factsVersion: string;
@@ -212,6 +227,8 @@ export type ParsedFactsBlob = {
   modules: readonly ModuleFact[];
   namespaces: readonly NamespaceFact[];
   frameworkSyntax?: ObjectiveSyntax;
+  /** Absent in old blobs and when no bounded declaration is attested. */
+  reactRouterDeclaration?: ReactRouterDeclarationFact;
 };
 
 export type FactBlobKey = string & { readonly __brand: "FactBlobKey" };
