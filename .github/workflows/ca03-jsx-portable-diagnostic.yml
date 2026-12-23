@@ -1,0 +1,219 @@
+name: CA-03 exact candidate portable smoke (non-release)
+
+# Independent candidate packaging evidence only; no release publication or historical comparator waiver.
+on:
+  push:
+    branches: [diagnostic/ca03-jsx-59e0f94]
+    paths: [.github/workflows/ca03-jsx-portable-diagnostic.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  portable:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            platform: darwin
+            arch: arm64
+          - runner: macos-15-intel
+            platform: darwin
+            arch: x64
+          - runner: ubuntu-22.04
+            platform: linux
+            arch: x64
+          - runner: windows-2022
+            platform: windows
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 300
+    env:
+      PORTABLE_NODE_VERSION: "24.24.0"
+    steps:
+      - name: Preserve committed fixture bytes before checkout
+        shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: 588e976d3bfba07102035f97c809f9f9d6d8f88b
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.PORTABLE_NODE_VERSION }}
+      - name: Restore validated ONNX macOS x64 payload
+        if: matrix.platform == 'darwin' && matrix.arch == 'x64'
+        id: onnx-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/code-atlas-onnx-native
+          key: portable-smoke-onnx-1.30.0-f2c39fe2f838cf35ce7da92824f5a5e3ee6e88a7-macos15-x64-coreml-webgpu-cmake3.31.8-minos13.5-v2
+      - name: Verify ONNX source recovery contract offline
+        if: matrix.platform == 'darwin' && matrix.arch == 'x64'
+        shell: bash
+        run: bash scripts/test-checkout-onnx-source.sh
+      - name: Check out exact ONNX Runtime source and submodules
+        if: matrix.platform == 'darwin' && matrix.arch == 'x64' && steps.onnx-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/checkout-onnx-source.sh .onnx-source f2c39fe2f838cf35ce7da92824f5a5e3ee6e88a7 1.30.0
+          test "$(git -C .onnx-source rev-parse 'HEAD^{tree}')" = '6b84a1b42d42b515460b1d502fe6d30b9b2964f8'
+          git -C .onnx-source diff --quiet HEAD --
+          git -C .onnx-source submodule status --recursive
+      - uses: actions/download-artifact@v4
+        with:
+          name: code-atlas-parser-consumer-package
+          path: .parser-package
+          run-id: 51385802630
+          github-token: ${{ github.token }}
+      - name: Restore and verify universal parser payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          package=$(find .parser-package -type f -name '*.tgz' -print)
+          test -n "$package"
+          test "$(printf '%s\n' "$package" | wc -l | tr -d '[:space:]')" -eq 1
+          test "$(git rev-parse HEAD)" = 588e976d3bfba07102035f97c809f9f9d6d8f88b
+          test "$(git diff --name-only 59e0f94d360db85a285bfa49299abb464e5d2c4c HEAD)" = test/parser-distribution.test.ts
+          node -e 'const fs=require("node:fs"),c=require("node:crypto"),assert=require("node:assert/strict");assert.equal(c.createHash("sha256").update(fs.readFileSync(process.argv[1])).digest("hex"),"0adfa8449944d4183cf6c0f785c030dd0f466718ea374b0aa1995dfef65db28d")' "$package"
+          mkdir -p tmp/parser-package vendor
+          tar -xzf "$package" -C tmp/parser-package package/vendor/parsers
+          cp -R tmp/parser-package/package/vendor/parsers vendor/parsers
+          rm -rf tmp/parser-package
+          node scripts/parser-distribution.mjs verify --all-targets
+      - name: Build candidate and run packaging regressions
+        shell: bash
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.22.0 --activate
+          # TS 7 locates its bundled lib files relative to the native executable.
+          # Avoid a content-store executable path on Windows; keep locked package bytes.
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            pnpm config set --location=global packageImportMethod copy
+            test "$(pnpm config get packageImportMethod)" = "copy"
+          fi
+          pnpm install --frozen-lockfile
+          pnpm build
+          node --import tsx/esm --input-type=module -e 'for (const entry of ["./src/core/graph/parsers/native-runtime.ts", "./dist/core/graph/parsers/native-runtime.js"]) { const parsers = await import(entry); if (!parsers.ParserRuntime || !parsers.TypeScript || !parsers.Dart) throw new Error(`Parser runtime did not resolve from ${entry}`); }'
+          mkdir -p node_modules/.bin
+          chmod +x dist/cli.js
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            printf '@echo off\r\nnode "%%~dp0..\\..\\dist\\cli.js" %%*\r\n' > node_modules/.bin/code-atlas.cmd
+            export CODE_ATLAS_CLI="$(node -p 'require("node:path").resolve("node_modules/.bin/code-atlas.cmd")')"
+          else
+            ln -sf "$PWD/dist/cli.js" node_modules/.bin/code-atlas
+            export CODE_ATLAS_CLI="$(node -p 'require("node:path").resolve("node_modules/.bin/code-atlas")')"
+          fi
+          export PATH="$PWD/node_modules/.bin:$PATH"
+          node --import tsx/esm --test test/release-bundle-pruning.test.ts test/release-swift-runtime.test.ts test/onnx-darwin-x64-packaging.test.ts test/release-archive-integrity.test.ts test/release-regression-comparison.test.ts test/cli-startup.test.ts test/cli-presentation.test.ts test/cli-ux-cleanup.test.ts test/integration-picker.test.ts test/phase12-cli-regression.test.ts test/phase14b-parser-packaging.test.ts test/semantic-lifecycle.test.ts test/phase16b-scip-indexer.test.ts test/react-lazy-route-framework.test.ts test/phase15e-upgrade-check.test.ts test/phase15e-upgrade-install.test.ts test/upgrade-platforms.test.ts test/ca03-jsx-reserved-keywords.test.ts
+      - name: Set up pinned Python for ONNX macOS x64 build
+        if: matrix.platform == 'darwin' && matrix.arch == 'x64'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build full ONNX Runtime 1.30.0 macOS x64 payload
+        if: matrix.platform == 'darwin' && matrix.arch == 'x64' && steps.onnx-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          cmake_archive="$RUNNER_TEMP/cmake-3.31.8-macos-universal.tar.gz"
+          curl --fail --location --silent --show-error \
+            https://github.com/Kitware/CMake/releases/download/v3.31.8/cmake-3.31.8-macos-universal.tar.gz \
+            --output "$cmake_archive"
+          echo "d1449f969c54d5c00886d5b643340d493dfb3c81cb39ee29b35453395c11ebf7  $cmake_archive" | shasum -a 256 --check
+          tar -xzf "$cmake_archive" -C "$RUNNER_TEMP"
+          cmake_bin="$RUNNER_TEMP/cmake-3.31.8-macos-universal/CMake.app/Contents/bin"
+          echo "$cmake_bin" >> "$GITHUB_PATH"
+          export PATH="$cmake_bin:$PATH"
+          cmake --version
+          python3 -m pip install -r .onnx-source/tools/ci_build/github/linux/docker/scripts/requirements.txt
+          env -u VCPKG_INSTALLATION_ROOT -u VCPKG_ROOT node scripts/build-onnx-darwin-x64.mjs .onnx-source "$RUNNER_TEMP/code-atlas-onnx-native"
+      - name: Select validated ONNX payload for macOS x64 packaging
+        if: matrix.platform == 'darwin' && matrix.arch == 'x64'
+        shell: bash
+        run: echo "CODE_ATLAS_ONNX_NATIVE_DIR=$RUNNER_TEMP/code-atlas-onnx-native" >> "$GITHUB_ENV"
+      - name: Build clean portable artifact
+        shell: bash
+        env:
+          RELEASE_PLATFORM: ${{ matrix.platform }}
+          RELEASE_ARCH: ${{ matrix.arch }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          node scripts/package-release-bundle.mjs --tool code-atlas --bin-name code-atlas --package-name @showdar2112/code-atlas --package-dir . --entry dist/cli.js --version "$version"
+      - name: Verify bundled Node.js version
+        shell: bash
+        run: |
+          node -e '
+            const assert = require("node:assert/strict");
+            const { execFileSync } = require("node:child_process");
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const expected = "v" + process.env.PORTABLE_NODE_VERSION;
+            const bundle = path.resolve(".release/bundle");
+            const runtime = process.platform === "win32" ? "node.exe" : "node";
+            const metadata = JSON.parse(fs.readFileSync(path.join(bundle, "RELEASE.json"), "utf8"));
+            assert.equal(process.version, expected, "Packaging Node.js version differs from the pin");
+            assert.equal(metadata.node, expected, "RELEASE.json Node.js version differs from the pin");
+            assert.equal(metadata.bundledRuntime, runtime, "RELEASE.json bundled runtime filename differs from the platform");
+            assert.equal(execFileSync(path.join(bundle, "runtime", runtime), ["--version"], { encoding: "utf8", timeout: 10000 }).trim(),
+              expected, "Bundled Node.js executable version differs from the pin");
+            console.log("Verified bundled Node.js " + expected);
+          '
+      - name: Install external SCIP compiler for enrichment smoke only
+        shell: bash
+        run: |
+          npm install --prefix "$RUNNER_TEMP/scip-tool" --no-save --no-package-lock --no-audit --no-fund @sourcegraph/scip-typescript@0.4.0
+          echo "$RUNNER_TEMP/scip-tool/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Test bundled runtime with isolated HOME and no NODE_PATH
+        env:
+          CODE_ATLAS_SCIP_SMOKE: "1"
+        run: node scripts/smoke-release-bundle.mjs .release/bundle
+      - name: Snapshot installed artifact content
+        run: node scripts/verify-release-archive.mjs snapshot .release/bundle .release/integrity.json
+      - name: Archive verified candidate (Unix)
+        if: runner.os != 'Windows'
+        run: tar -C .release/bundle -czf portable-candidate.tar.gz .
+      - name: Archive verified candidate (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path '.release/bundle/*' -DestinationPath portable-candidate.zip -CompressionLevel Optimal
+      - name: Extract and verify archive (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir .release/extracted
+          tar -xzf portable-candidate.tar.gz -C .release/extracted
+          node scripts/verify-release-archive.mjs verify .release/extracted .release/integrity.json
+      - name: Extract and verify archive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Expand-Archive portable-candidate.zip -DestinationPath .release/extracted
+          node scripts/verify-release-archive.mjs verify .release/extracted .release/integrity.json
+      - name: Recheck extracted artifact runtime
+        env:
+          CODE_ATLAS_SCIP_SMOKE: "1"
+        run: node scripts/smoke-release-bundle.mjs .release/extracted
+      - name: Record native sizes and archive checksum
+        shell: bash
+        run: |
+          node --input-type=module -e 'import fs from "node:fs"; import crypto from "node:crypto"; const archive=fs.readdirSync(".").find(name=>/^portable-candidate\.(tar\.gz|zip)$/.test(name)); const bytes=fs.readFileSync(archive); const inventory=JSON.parse(fs.readFileSync(".release/integrity.json")); const metrics={node:process.version,platform:process.platform,arch:process.arch,archive,archiveBytes:bytes.length,sha256:crypto.createHash("sha256").update(bytes).digest("hex"),installedLogicalBytes:inventory.logicalBytes,installedAllocatedBytes:inventory.allocatedBytes}; fs.writeFileSync(".release/metrics.json", JSON.stringify(metrics,null,2)); console.log(metrics);'
+      - name: Upload review artifacts and pruning decisions
+        id: review-artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ca03-portable-diagnostic-${{ matrix.platform }}-${{ matrix.arch }}
+          path: |
+            portable-candidate.*
+            .release/pruning.json
+            .release/integrity.json
+            .release/metrics.json
+            .release/*.log
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
