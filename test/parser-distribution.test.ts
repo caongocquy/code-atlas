@@ -304,7 +304,7 @@ test('prepare rejects native artifacts built from a different pinned grammar ver
   }
 });
 
-test('artifactFiles accepts Linux runtime plus Kotlin, Dart and patched JavaScript binaries', async () => {
+test('artifactFiles accepts the Linux runtime plus Kotlin and Dart binaries', async () => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'parser-artifact-input-'));
   try {
     prebuildFixture(root);
