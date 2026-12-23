@@ -24,7 +24,7 @@ import { CURRENT_INDEX_VERSION_DOMAINS } from "../../src/core/repository/index-v
 import { GRAPH_INDEX_VERSION, LEXICAL_INDEX_VERSION, RESOLUTION_VERSION, VECTOR_INDEX_VERSION } from "../../src/config/constants.js";
 import { inspectRetrieval } from "../../src/core/retrieval/retrieval-inspector.service.js";
 import { inspectHybridSearch } from "../../src/core/retrieval/hybrid-search.service.js";
-import type { InspectorChunk } from "../../src/core/retrieval/retrieval-inspector.service.js";
+import type { InspectorChunk, RetrievalInspection } from "../../src/core/retrieval/retrieval-inspector.service.js";
 import type { EmbeddingProvider } from "../../src/core/semantic/embedding-provider.js";
 import type { VectorPoint, VectorSearchResult, VectorStore } from "../../src/core/semantic/vector-store.js";
 import type { SearchResult } from "../../src/core/retrieval/code-search.service.js";
@@ -46,7 +46,7 @@ type EffectiveRankedCandidate = RankedCandidate & {
   effectiveLexicalRank?: number;
 };
 type Measurement = { ordered: string[]; candidates: EffectiveRankedCandidate[]; metrics: RankingMetrics; sources: Record<string, number> };
-export type RetrievalEvalOptions = { repoRoot: string; outputDirectory?: string; datasetPath?: string; productionLexicalEvidence?: boolean };
+export type RetrievalEvalOptions = { repoRoot: string; outputDirectory?: string; datasetPath?: string; productionLexicalEvidence?: boolean; performance?: boolean };
 
 export type RetrievalEvalReport = {
   schemaVersion: typeof RETRIEVAL_REPORT_SCHEMA_VERSION;
@@ -706,6 +706,56 @@ function markdownReport(report: RetrievalEvalReport): string {
   return lines.join("\n");
 }
 
+const PERFORMANCE_REPEATS = 3;
+type PerformanceSample = {
+  caseId: string; split: string; fixture: string; repeat: number; graphEnabled: boolean;
+  metrics: RetrievalInspection["metrics"]; wallMs: number; contextBytes: number; contextTokens: number;
+  semanticState: string; graphAvailable: boolean; graphNodesAdded: number;
+};
+
+async function measureRetrievalCost(item: RetrievalEvalCase, root: string, graph: CodeGraph, repoId: string): Promise<PerformanceSample[]> {
+  const samples: PerformanceSample[] = [];
+  for (let repeat = 0; repeat < PERFORMANCE_REPEATS; repeat++) {
+    // Alternate order; measure requests serially rather than timing concurrent correctness repeats.
+    for (const graphEnabled of repeat % 2 === 0 ? [false, true] : [true, false]) {
+      const providers = frozenProviders(item.semanticVectors, graph, repoId, "enabled");
+      const start = performance.now();
+      const inspection = await inspectRetrieval(item.query, {
+        repoPath: root, topK: 20, rerankTopK: 5, graphEnabled, graphDepth: 2,
+        graphMaxNodes: 8, tokenBudget: 4_000, providers,
+      });
+      samples.push({
+        caseId: item.id, split: item.split, fixture: item.fixture, repeat, graphEnabled,
+        metrics: inspection.metrics, wallMs: performance.now() - start,
+        contextBytes: Buffer.byteLength(inspection.finalContext.rendered), contextTokens: inspection.finalContext.tokens,
+        semanticState: inspection.capabilities.semantic, graphAvailable: inspection.graphExpansion.available,
+        graphNodesAdded: inspection.graphExpansion.nodesAdded,
+      });
+    }
+  }
+  return samples;
+}
+
+function summarizePerformance(samples: PerformanceSample[]) {
+  const distribution = (values: number[]) => {
+    const sorted = [...values].sort((a, b) => a - b);
+    const percentile = (p: number) => sorted[Math.ceil(sorted.length * p) - 1]!;
+    return { p50: percentile(0.5), p95: percentile(0.95) };
+  };
+  const splits = [...new Set(samples.map((sample) => sample.split))].sort();
+  return splits.flatMap((split) => [false, true].map((graphEnabled) => {
+    const group = samples.filter((sample) => sample.split === split && sample.graphEnabled === graphEnabled);
+    const keys = Object.keys(group[0]!.metrics) as Array<keyof RetrievalInspection["metrics"]>;
+    return {
+      split, graphEnabled, count: group.length,
+      metrics: Object.fromEntries(keys.map((key) => [key, distribution(group.map((sample) => sample.metrics[key]))])),
+      wallMs: distribution(group.map((sample) => sample.wallMs)),
+      contextBytes: distribution(group.map((sample) => sample.contextBytes)),
+      contextTokens: distribution(group.map((sample) => sample.contextTokens)),
+    };
+  }));
+}
+
 export async function runRetrievalEval(options: RetrievalEvalOptions): Promise<{ report: RetrievalEvalReport; jsonPath: string; markdownPath: string }> {
   const repoRoot = path.resolve(options.repoRoot);
   const datasetPath = path.resolve(options.datasetPath ?? path.join(repoRoot, "eval/retrieval/dataset.json"));
@@ -718,6 +768,7 @@ export async function runRetrievalEval(options: RetrievalEvalOptions): Promise<{
   const restoreOfflineGuard = installOfflineGuard();
   const fixtureHashes: Record<string, string> = {};
   const measuredCases: RetrievalEvalReport["cases"] = [];
+  const performanceSamples: PerformanceSample[] = [];
   const scipPairs = frozenBaseline.scipPairs;
   const scipEnrichedCases: RetrievalEvalReport["scipEnrichedCases"] = [];
   const sourceContribution: { byStage: Record<string, Record<string, number>> } = { byStage: {} };
@@ -843,6 +894,9 @@ export async function runRetrievalEval(options: RetrievalEvalOptions): Promise<{
           ...(item.semanticStyle ? { semanticStyle: item.semanticStyle } : {}),
         });
       }
+      if (options.performance) {
+        for (const item of cases) performanceSamples.push(...await measureRetrievalCost(item, fixtureRoot, loaded.graph, loaded.repoId));
+      }
     }
   } finally {
     try { await rm(tempRoot, { recursive: true, force: true }); } finally { restoreOfflineGuard(); }
@@ -884,6 +938,19 @@ export async function runRetrievalEval(options: RetrievalEvalOptions): Promise<{
   const markdownPath = path.join(outputDirectory, "retrieval-eval-candidate.md");
   await writeFile(jsonPath, `${JSON.stringify(report, null, 2)}\n`);
   await writeFile(markdownPath, markdownReport(report));
+  if (options.performance) {
+    const performanceReport = {
+      schemaVersion: 1,
+      source: report.source, hashes: report.hashes,
+      runtime: { node: process.version, platform: process.platform, arch: process.arch, cpu: os.cpus()[0]?.model ?? null },
+      repeats: PERFORMANCE_REPEATS,
+      processMaxRssKiB: process.resourceUsage().maxRSS,
+      scope: "Warm parser-only fixtures after correctness runs; frozen semantic provider, no model cost or reranker; serial graph-off/on calls. Internal vector and lexical intervals may overlap, and contextMs includes both budgets. RSS is the high-water mark of the entire harness, not per query or stage. Context bytes/tokens describe rendered context, not MCP wire payload.",
+      samples: performanceSamples,
+      summaries: summarizePerformance(performanceSamples),
+    };
+    await writeFile(path.join(outputDirectory, "retrieval-eval-performance.json"), JSON.stringify(performanceReport, null, 2) + "\n");
+  }
   return { report, jsonPath, markdownPath };
 }
 
