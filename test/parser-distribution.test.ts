@@ -74,18 +74,26 @@ function fixture() {
   const root = mkdtempSync(path.join(os.tmpdir(), 'parser-distribution-'));
   mkdirSync(path.join(root, 'scripts'), { recursive: true });
   copyFileSync(script, path.join(root, 'scripts/parser-distribution.mjs'));
-  copyFileSync(new URL('../scripts/parser-sources.json', import.meta.url), path.join(root, 'scripts/parser-sources.json'));
-  const packages = [sources.runtime, ...sources.grammars].map(({ name, version, integrity }) => {
+  const fixtureSources = structuredClone(sources);
+  const packages = [fixtureSources.runtime, ...fixtureSources.grammars].map(({ name, version, integrity, patch }) => {
     const destination = path.join(root, 'vendor/parsers', name);
     mkdirSync(destination, { recursive: true });
     const license = name === '@driftlog/tree-sitter-dart' ? 'ISC' : 'MIT';
-    const provenance = JSON.stringify({ name, version, license });
+    const provenance = JSON.stringify({ name, version: patch?.grammarVersion ?? version, license });
     writeFileSync(path.join(destination, 'package.json'), provenance);
     writeFileSync(path.join(destination, 'LICENSE'), `License: ${license}\n`);
-    const files = { 'package.json': sha256(provenance), LICENSE: sha256(`License: ${license}\n`) };
+    const files: Record<string, string> = { 'package.json': sha256(provenance), LICENSE: sha256(`License: ${license}\n`) };
+    if (patch) {
+      for (const relative of Object.keys(patch.after)) {
+        const content = `synthetic patched source for ${relative}\n`;
+        mkdirSync(path.dirname(path.join(destination, relative)), { recursive: true });
+        writeFileSync(path.join(destination, relative), content);
+        files[relative] = patch.after[relative] = sha256(content);
+      }
+    }
     const prebuilds: Record<string, Array<{ file: string; sha256: string }>> = {};
     for (const platform of platforms) {
-      const filename = name === sources.runtime.name && platform === 'linux-x64' ? `prebuilds/${platform}/napi.node` : `prebuilds/${platform}/parser.node`;
+      const filename = patch || (name === sources.runtime.name && platform === 'linux-x64') ? `prebuilds/${platform}/napi.node` : `prebuilds/${platform}/parser.node`;
       const bytes = binary(platform);
       mkdirSync(path.dirname(path.join(destination, filename)), { recursive: true });
       writeFileSync(path.join(destination, filename), bytes);
@@ -98,8 +106,9 @@ function fixture() {
         prebuilds[platform].push({ file: generatedFile, sha256: sha256(bytes) });
       }
     }
-    return { name, version, integrity, sourceSha256: 'a'.repeat(64), sourceManifest: { name, version, license }, files, licenseFiles: { LICENSE: files.LICENSE }, prebuilds };
+    return { name, version, integrity, sourceSha256: 'a'.repeat(64), ...(patch ? { patchSha256: patch.sha256 } : {}), sourceManifest: { name, version, license }, files, licenseFiles: { LICENSE: files.LICENSE }, prebuilds };
   });
+  writeFileSync(path.join(root, 'scripts/parser-sources.json'), JSON.stringify(fixtureSources));
   const buildLicenseFiles: Record<string, string> = {};
   for (const version of ['7.1.1', '8.9.2']) {
     const relative = `BUILD_LICENSES/node-addon-api-${version}/LICENSE.md`;
@@ -120,14 +129,14 @@ function fixture() {
 }
 
 function prebuildFixture(root: string) {
-  const native = sources.grammars.filter(({ name }: { name: string }) => ['tree-sitter-kotlin', '@driftlog/tree-sitter-dart'].includes(name));
+  const native = sources.grammars.filter(({ name }: { name: string }) => ['tree-sitter-kotlin', '@driftlog/tree-sitter-dart', 'tree-sitter-javascript'].includes(name));
   for (const target of platforms) {
     const directory = path.join(root, '.parser-build', target);
     mkdirSync(directory, { recursive: true });
     const packages: Record<string, unknown> = {};
     const artifactSources = target === 'linux-x64' ? [...native, sources.runtime] : native;
     for (const source of artifactSources) {
-      const file = source.name === 'tree-sitter-kotlin' ? 'tree-sitter-kotlin.node' : source.name === '@driftlog/tree-sitter-dart' ? 'tree-sitter-dart.node' : 'tree-sitter-runtime.node';
+      const file = source.name === '@driftlog/tree-sitter-dart' ? 'tree-sitter-dart.node' : source.name === 'tree-sitter' ? 'tree-sitter-runtime.node' : `${source.name}.node`;
       const bytes = binary(target);
       writeFileSync(path.join(directory, file), bytes);
       packages[file] = {
@@ -135,6 +144,7 @@ function prebuildFixture(root: string) {
         version: target === 'darwin-arm64' && source.name === 'tree-sitter-kotlin' ? '0.0.0' : source.version,
         integrity: source.integrity,
         sourceSha256: 'b'.repeat(64),
+        ...(source.patch ? { patchSha256: source.patch.sha256 } : {}),
         sha256: sha256(bytes),
         addonApiVersion: source.name === 'tree-sitter' ? '8.9.2' : '7.1.1',
         ...(source.name === 'tree-sitter' ? { toolchain: { cc: '/usr/bin/gcc-11', ccVersion: '11.4.0', cxx: '/usr/bin/g++-11', cxxVersion: '11.4.0', baseline: 'ubuntu-22.04' } } : {}),
@@ -294,14 +304,15 @@ test('prepare rejects native artifacts built from a different pinned grammar ver
   }
 });
 
-test('artifactFiles accepts the Linux runtime plus Kotlin and Dart binaries', async () => {
+test('artifactFiles accepts Linux runtime plus Kotlin, Dart and patched JavaScript binaries', async () => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'parser-artifact-input-'));
   try {
     prebuildFixture(root);
     const artifacts = await artifactFiles(path.join(root, '.parser-build'), 'linux-x64');
-    assert.deepEqual(Object.keys(artifacts).sort(), ['tree-sitter-dart.node', 'tree-sitter-kotlin.node', 'tree-sitter-runtime.node']);
+    assert.deepEqual(Object.keys(artifacts).sort(), ['tree-sitter-dart.node', 'tree-sitter-javascript.node', 'tree-sitter-kotlin.node', 'tree-sitter-runtime.node']);
     assert.deepEqual(Object.keys(artifacts['tree-sitter-kotlin.node']), ['bytes', 'sourceSha256', 'addonApiVersion']);
     assert.equal(artifacts['tree-sitter-kotlin.node'].sourceSha256, 'b'.repeat(64));
+    assert.equal(artifacts['tree-sitter-javascript.node'].patchSha256, sources.grammars.find(({ name }: { name: string }) => name === 'tree-sitter-javascript').patch.sha256);
     assert.equal(artifacts['tree-sitter-runtime.node'].addonApiVersion, '8.9.2');
     assert.equal(artifacts['tree-sitter-runtime.node'].toolchain.baseline, 'ubuntu-22.04');
   } finally {
@@ -320,6 +331,72 @@ test('artifactFiles rejects Linux artifacts without the rebuilt runtime binary',
     rmSync(path.join(directory, 'tree-sitter-runtime.node'));
     writeFileSync(manifestPath, JSON.stringify(manifest));
     await assert.rejects(artifactFiles(path.join(root, '.parser-build'), 'linux-x64'), /runtime.*prebuild|runtime.*artifact|exactly/i);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('artifactFiles rejects a pre-patch artifact set without the rebuilt JavaScript parser', async () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'parser-artifact-input-'));
+  try {
+    prebuildFixture(root);
+    const directory = path.join(root, '.parser-build/linux-x64');
+    const manifestPath = path.join(directory, 'manifest.json');
+    const manifest = JSON.parse(String(readFileSync(manifestPath)));
+    delete manifest.packages['tree-sitter-javascript.node'];
+    rmSync(path.join(directory, 'tree-sitter-javascript.node'), { force: true });
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    await assert.rejects(artifactFiles(path.join(root, '.parser-build'), 'linux-x64'), /exactly/i);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('verify rejects a JavaScript parser without the pinned patch provenance', () => {
+  const root = fixture();
+  try {
+    const manifestPath = path.join(root, 'vendor/parsers/parser-distribution.json');
+    const manifest = JSON.parse(String(readFileSync(manifestPath)));
+    const js = manifest.packages.find((pkg: { name: string }) => pkg.name === 'tree-sitter-javascript');
+    delete js.patchSha256;
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    const result = run(root, 'verify');
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /patch.*provenance/i);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('artifactFiles rejects the JavaScript binary with an incorrect patch digest', async () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'parser-artifact-input-'));
+  try {
+    prebuildFixture(root);
+    const manifestPath = path.join(root, '.parser-build/linux-x64/manifest.json');
+    const manifest = JSON.parse(String(readFileSync(manifestPath)));
+    manifest.packages['tree-sitter-javascript.node'].patchSha256 = '0'.repeat(64);
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    await assert.rejects(artifactFiles(path.join(root, '.parser-build'), 'linux-x64'), /patch provenance/i);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('verify rejects an unlisted upstream JavaScript prebuild even if inventory hashes match', () => {
+  const root = fixture();
+  try {
+    const target = nativeHost;
+    const upstream = `prebuilds/${target}/tree-sitter-javascript.node`;
+    const bytes = binary(target);
+    writeFileSync(path.join(root, 'vendor/parsers/tree-sitter-javascript', upstream), bytes);
+    const manifestPath = path.join(root, 'vendor/parsers/parser-distribution.json');
+    const manifest = JSON.parse(String(readFileSync(manifestPath)));
+    const js = manifest.packages.find((pkg: { name: string }) => pkg.name === 'tree-sitter-javascript');
+    js.files[upstream] = sha256(bytes);
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    const result = run(root, 'verify');
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /patched parser.*prebuild/i);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

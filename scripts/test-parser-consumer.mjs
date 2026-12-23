@@ -14,7 +14,7 @@ const PARSER_PACKAGES = /^(?:tree-sitter(?:-.+)?|@driftlog\/tree-sitter-dart)$/;
 const EXPECTED = {
   "tree-sitter": "0.25.1",
   "tree-sitter-typescript": "0.23.2",
-  "tree-sitter-javascript": "0.25.0",
+  "tree-sitter-javascript": "0.25.0+codeatlas.jsx-reserved.1",
   "tree-sitter-python": "0.25.0",
   "tree-sitter-java": "0.23.5",
   "tree-sitter-kotlin": "0.3.8",
@@ -28,7 +28,7 @@ const EXPECTED = {
 const SAMPLES = {
   "a.ts": "export function value(): number { return 1; }",
   "a.tsx": "export const Page = () => <div />;",
-  "a.js": "export function value() { return 1; }",
+  "a.js": 'export function value() { return <div class="foo" />; }',
   "a.py": "def value():\n    return 1\n",
   "a.java": "class Value { int value() { return 1; } }",
   "a.kt": "fun value(): Int { return 1 }",

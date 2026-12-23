@@ -27,6 +27,8 @@ on:
       - scripts/compare-release-tests.mjs
       - scripts/parser-distribution.mjs
       - scripts/parser-sources.json
+      - scripts/parser-patches/**
+      - test/ca03-jsx-reserved-keywords.test.ts
       - src/core/graph/parsers/**
       - .github/workflows/tree-sitter-installation.yml
       - .github/workflows/portable-packaging-smoke.yml
