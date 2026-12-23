@@ -1,0 +1,338 @@
+name: CA-01 exact JSX parser-change diagnostic (non-release)
+
+on:
+  push:
+    branches:
+      - diagnostic/ca03-jsx-59e0f94
+    paths:
+      - .github/workflows/ca01-ca03-jsx-diagnostic.yml
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  ca01-exact-source:
+    name: CA-01 ${{ matrix.target.platform }} Node ${{ matrix.node }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - runner: macos-15
+            platform: darwin-arm64
+          - runner: macos-15-intel
+            platform: darwin-x64
+          - runner: ubuntu-22.04
+            platform: linux-x64
+          - runner: windows-2022
+            platform: win32-x64
+        node: ['22.23.3', '24.21.0']
+    runs-on: ${{ matrix.target.runner }}
+    timeout-minutes: 330
+    permissions:
+      contents: read
+      actions: read
+    env:
+      CA01_BASE: fc7f2f1cd9dc740ba0452d04eff52c69db09ed2b
+      CA01_CANDIDATE: 588e976d3bfba07102035f97c809f9f9d6d8f88b
+      CODE_ATLAS_EVAL_OFFLINE: '1'
+      PORTABLE_NODE_VERSION: '24.24.0'
+    steps:
+      - name: Preserve committed fixture bytes before checkout
+        shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: 588e976d3bfba07102035f97c809f9f9d6d8f88b
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          ref: fc7f2f1cd9dc740ba0452d04eff52c69db09ed2b
+          persist-credentials: false
+          path: .release-base
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      # Reuse independently assembled source-equivalent parser payload; the only candidate change is test registration continuity.
+      - uses: actions/download-artifact@v4
+        with:
+          name: code-atlas-parser-consumer-package
+          path: .ca01-package
+          github-token: ${{ github.token }}
+          run-id: 51385802630
+      - name: Verify exact base and candidate, including the intentional parser contract change
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CA01_CANDIDATE"
+          test "$(git -C .release-base rev-parse HEAD)" = "$CA01_BASE"
+          git merge-base --is-ancestor "$CA01_BASE" HEAD
+          # Reuse parser payload from 59e0f94d360db85a285bfa49299abb464e5d2c4c: only the existing test fixture registration changed.
+          test "$(git diff --name-only 59e0f94d360db85a285bfa49299abb464e5d2c4c HEAD)" = "test/parser-distribution.test.ts"
+          git diff --exit-code "$CA01_BASE" -- package.json pnpm-lock.yaml scripts/compare-ca01-tests.mjs scripts/run-ca01-suite.mjs scripts/ca01-test-reporter.mjs scripts/ca01-packed-mcp-smoke.mjs
+          git diff --exit-code 5fdd4c22503eaba156cab140828016cb1d90f311 "$CA01_BASE" -- package.json pnpm-lock.yaml scripts/parser-sources.json scripts/parser-distribution.mjs
+          node --input-type=module -e 'import fs from "node:fs";import {createHash} from "node:crypto";import assert from "node:assert/strict";const h=p=>createHash("sha256").update(fs.readFileSync(p)).digest("hex");assert.equal(h(".release-base/scripts/parser-sources.json"),"aaef99edbb76c320f89a2c54c6e8b2446cb14219c314a3539c79014636c820df");assert.equal(h("scripts/parser-sources.json"),"7c0a8a194e0429d5e20c9aa389d4644851af972c21a9b5c27b612e0b0b2cdb42");assert.equal(h("scripts/parser-patches/javascript-jsx-reserved.patch"),"7e692dd903db5373dc79f2db914faac69f45cbfc44c968563fd6cdc481b874f5");'
+          corepack enable
+          corepack prepare pnpm@11.22.0 --activate
+          mkdir -p .evidence
+          node -p 'JSON.stringify({target:process.env.CA01_BASE,candidate:process.env.CA01_CANDIDATE,node:process.version,platform:process.platform,arch:process.arch,releaseAuthorization:false})' > .evidence/runtime.json
+          git rev-parse HEAD > .evidence/candidate-head.txt
+      - name: Verify distinct parser distributions for both exact revisions
+        shell: bash
+        run: |
+          set -euo pipefail
+          package=$(find .ca01-package -type f -name '*.tgz' -print)
+          test -n "$package"
+          test "$(printf '%s\n' "$package" | wc -l | tr -d '[:space:]')" -eq 1
+          node -e 'const fs=require("node:fs"),c=require("node:crypto"),assert=require("node:assert/strict");assert.equal(c.createHash("sha256").update(fs.readFileSync(process.argv[1])).digest("hex"),"0adfa8449944d4183cf6c0f785c030dd0f466718ea374b0aa1995dfef65db28d")' "$package"
+          curl --fail --silent --show-error --proto '=https' --max-time 120 'https://registry.npmjs.org/@showdar2112/code-atlas/-/code-atlas-1.7.0.tgz' -o .ca01-package/baseline-v1.7.0.tgz
+          node -e 'const fs=require("node:fs"),c=require("node:crypto"),assert=require("node:assert/strict");assert.equal(c.createHash("sha512").update(fs.readFileSync(process.argv[1])).digest("base64"),"waZNLzc54F2GemRsDUkZyGerU3N7rtOd5L63YZtO23CH5h2yTnZAotIvu2SaHK9JfmHavpoy2ftgCjCkju49vg==")' .ca01-package/baseline-v1.7.0.tgz
+          mkdir -p vendor .release-base/vendor
+          tar -xzf "$package" --strip-components=2 -C vendor package/vendor/parsers
+          tar -xzf .ca01-package/baseline-v1.7.0.tgz --strip-components=2 -C .release-base/vendor package/vendor/parsers
+          node scripts/parser-distribution.mjs verify --all-targets
+          node .release-base/scripts/parser-distribution.mjs verify --all-targets
+          node --input-type=module -e 'import fs from "node:fs";import assert from "node:assert/strict";const load=p=>JSON.parse(fs.readFileSync(p));const c=load("vendor/parsers/parser-distribution.json").packages.find(x=>x.name==="tree-sitter-javascript");const b=load(".release-base/vendor/parsers/parser-distribution.json").packages.find(x=>x.name==="tree-sitter-javascript");assert.equal(c.patchSha256,"7e692dd903db5373dc79f2db914faac69f45cbfc44c968563fd6cdc481b874f5");assert.equal(b.patchSha256,undefined);assert.notDeepEqual(c.prebuilds,b.prebuilds);'
+      - name: Install and build both revisions
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Native dependency postinstalls may encounter transient CDN failures.
+          install_locked() {
+            local attempt
+            for attempt in 1 2 3; do
+              if pnpm "$@" install --frozen-lockfile; then
+                return 0
+              fi
+              if [[ "$attempt" -eq 3 ]]; then
+                echo 'Locked dependency install failed after 3 attempts.' >&2
+                return 1
+              fi
+              sleep "$((attempt * 10))"
+            done
+          }
+          # TS 7 locates its bundled lib files relative to the native executable.
+          # Avoid a content-store executable path on Windows; keep locked package bytes.
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            pnpm config set --location=global packageImportMethod copy
+            test "$(pnpm config get packageImportMethod)" = "copy"
+          fi
+          install_locked
+          pnpm build
+          pnpm exec tsc --noEmit
+          pnpm lint
+          install_locked --dir .release-base
+          (cd .release-base && pnpm build)
+      - name: Require CA-01 focused contracts and comparator checks
+        shell: bash
+        run: |
+          node --import tsx/esm --test test/ca01-mcp-response.test.ts test/ca01-response-budget.test.ts test/ca01-mcp-stdio.test.ts test/ca01-qualification.test.ts test/ca01-ci-regression.test.ts test/ca01-reviewed-identity-migration.test.ts test/ca01-reviewed-location-pairs.test.ts test/ca01-reviewed-source-pairs.test.ts test/phase14g-mcp-response-efficiency.test.ts test/phase15e-mcp-metadata.test.ts test/ca03-jsx-reserved-keywords.test.ts > .evidence/focused.tap 2>&1
+      - name: Capture complete suites
+        id: suites
+        shell: bash
+        run: |
+          baseline_root="$(node -p 'require("node:path").resolve(".release-base")')"
+          output_root="$(node -p 'require("node:path").resolve(".evidence")')"
+          recorder="$(node -p 'require("node:path").resolve("scripts/run-ca01-suite.mjs")')"
+          run_suite() {
+            mkdir -p node_modules/.bin
+            chmod +x dist/cli.js
+            if [[ "$RUNNER_OS" == "Windows" ]]; then
+              # Pass Windows paths as data so printf cannot consume their backslashes.
+              printf '%s\r\n' '@echo off' 'node "%~dp0..\..\dist\cli.js" %*' > node_modules/.bin/code-atlas.cmd
+              export CODE_ATLAS_CLI="$(node -p 'require("node:path").resolve("node_modules/.bin/code-atlas.cmd")')"
+            else
+              ln -sf "$PWD/dist/cli.js" node_modules/.bin/code-atlas
+              export CODE_ATLAS_CLI="$(node -p 'require("node:path").resolve("node_modules/.bin/code-atlas")')"
+            fi
+            export PATH="$PWD/node_modules/.bin:$PATH"
+            node "$recorder" "$1"
+          }
+          (cd .release-base && run_suite "$output_root/baseline")
+          run_suite "$output_root/candidate"
+      - name: Compare full assertion trees against exact PR base
+        if: ${{ always() && !cancelled() && steps.suites.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline_root="$(node -p 'require("node:path").resolve(".release-base")')"
+          output_root="$(node -p 'require("node:path").resolve(".evidence")')"
+          candidate_root="$(node -p 'process.cwd()')"
+          temp_root="$(node -p 'require("node:os").tmpdir()')"
+          # Current master diagnostic has no moved test identities. Require the
+          # unchanged baseline comparator, with no historical migration or waiver.
+          node .release-base/scripts/compare-ca01-tests.mjs "$output_root/baseline" "$output_root/candidate" "$output_root/comparison.json" "$baseline_root" "$candidate_root" "$temp_root"
+          node --input-type=module -e 'import fs from "node:fs";const r=JSON.parse(fs.readFileSync(".evidence/comparison.json","utf8"));if(!r.strictGreen.baseline||!r.strictGreen.candidate||!r.differentialPass)throw new Error("Integration comparison did not qualify");'
+      - name: Record independent test identity evidence
+        if: ${{ always() && !cancelled() && steps.suites.outcome == 'success' }}
+        shell: bash
+        run: |
+          node scripts/ca01-test-identity-audit.mjs .evidence/baseline.jsonl .evidence/candidate.jsonl .evidence/identity-audit.json || true
+      - name: Pack and verify clean consumer MCP contract
+        if: ${{ always() && !cancelled() && steps.suites.outcome == 'success' }}
+        shell: bash
+        run: |
+          mkdir -p .ca01-consumer .ca01-packed
+          printf '{"name":"ca01-ci-consumer","private":true}\n' > .ca01-consumer/package.json
+          tarball=$(npm pack --silent --pack-destination .ca01-packed | tail -n 1)
+          tarball="$(pwd)/.ca01-packed/$tarball"
+          npm install --prefix .ca01-consumer --ignore-scripts --no-audit --no-fund "$tarball" > .evidence/consumer-install.log 2>&1
+          node scripts/ca01-packed-mcp-smoke.mjs .ca01-consumer .evidence/packed-mcp.json
+      - name: Reclaim isolated comparison checkout before portable build
+        if: matrix.node == '24.21.0'
+        shell: bash
+        run: |
+          rm -rf .release-base .ca01-consumer/node_modules
+      - name: Select pinned portable runtime for candidate smoke
+        if: matrix.node == '24.21.0'
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.PORTABLE_NODE_VERSION }}
+      - name: Rebuild under the exact portable runtime
+        if: matrix.node == '24.21.0'
+        shell: bash
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.22.0 --activate
+          pnpm build
+          node scripts/parser-distribution.mjs verify --all-targets
+      - name: Restore validated ONNX macOS x64 payload
+        if: matrix.node == '24.21.0' && matrix.target.platform == 'darwin-x64'
+        id: onnx-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/code-atlas-onnx-native
+          key: portable-smoke-onnx-1.30.0-f2c39fe2f838cf35ce7da92824f5a5e3ee6e88a7-macos15-x64-coreml-webgpu-cmake3.31.8-minos13.5-v2
+      - name: Verify ONNX source recovery contract offline
+        if: matrix.node == '24.21.0' && matrix.target.platform == 'darwin-x64'
+        shell: bash
+        run: bash scripts/test-checkout-onnx-source.sh
+      - name: Check out exact ONNX Runtime source and submodules
+        if: matrix.node == '24.21.0' && matrix.target.platform == 'darwin-x64' && steps.onnx-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/checkout-onnx-source.sh .onnx-source f2c39fe2f838cf35ce7da92824f5a5e3ee6e88a7 1.30.0
+          test "$(git -C .onnx-source rev-parse 'HEAD^{tree}')" = '6b84a1b42d42b515460b1d502fe6d30b9b2964f8'
+          git -C .onnx-source diff --quiet HEAD --
+          git -C .onnx-source submodule status --recursive
+      - name: Set up pinned Python for ONNX macOS x64 build
+        if: matrix.node == '24.21.0' && matrix.target.platform == 'darwin-x64'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build full ONNX Runtime 1.30.0 macOS x64 payload
+        if: matrix.node == '24.21.0' && matrix.target.platform == 'darwin-x64' && steps.onnx-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          cmake_archive="$RUNNER_TEMP/cmake-3.31.8-macos-universal.tar.gz"
+          curl --fail --location --silent --show-error \
+            https://github.com/Kitware/CMake/releases/download/v3.31.8/cmake-3.31.8-macos-universal.tar.gz \
+            --output "$cmake_archive"
+          echo "d1449f969c54d5c00886d5b643340d493dfb3c81cb39ee29b35453395c11ebf7  $cmake_archive" | shasum -a 256 --check
+          tar -xzf "$cmake_archive" -C "$RUNNER_TEMP"
+          cmake_bin="$RUNNER_TEMP/cmake-3.31.8-macos-universal/CMake.app/Contents/bin"
+          echo "$cmake_bin" >> "$GITHUB_PATH"
+          export PATH="$cmake_bin:$PATH"
+          cmake --version
+          python3 -m pip install -r .onnx-source/tools/ci_build/github/linux/docker/scripts/requirements.txt
+          env -u VCPKG_INSTALLATION_ROOT -u VCPKG_ROOT node scripts/build-onnx-darwin-x64.mjs .onnx-source "$RUNNER_TEMP/code-atlas-onnx-native"
+      - name: Select validated ONNX payload for macOS x64 packaging
+        if: matrix.node == '24.21.0' && matrix.target.platform == 'darwin-x64'
+        shell: bash
+        run: echo "CODE_ATLAS_ONNX_NATIVE_DIR=$RUNNER_TEMP/code-atlas-onnx-native" >> "$GITHUB_ENV"
+      - name: Build clean portable artifact
+        if: matrix.node == '24.21.0'
+        shell: bash
+        run: |
+          export RELEASE_PLATFORM="$(node -p process.platform)" RELEASE_ARCH="$(node -p process.arch)"
+          version=$(node -p "require('./package.json').version")
+          node scripts/package-release-bundle.mjs --tool code-atlas --bin-name code-atlas --package-name @showdar2112/code-atlas --package-dir . --entry dist/cli.js --version "$version"
+      - name: Verify bundled Node.js version
+        if: matrix.node == '24.21.0'
+        shell: bash
+        run: |
+          node -e '
+            const assert = require("node:assert/strict");
+            const { execFileSync } = require("node:child_process");
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const expected = "v" + process.env.PORTABLE_NODE_VERSION;
+            const bundle = path.resolve(".release/bundle");
+            const runtime = process.platform === "win32" ? "node.exe" : "node";
+            const metadata = JSON.parse(fs.readFileSync(path.join(bundle, "RELEASE.json"), "utf8"));
+            assert.equal(process.version, expected, "Packaging Node.js version differs from the pin");
+            assert.equal(metadata.node, expected, "RELEASE.json Node.js version differs from the pin");
+            assert.equal(metadata.bundledRuntime, runtime, "RELEASE.json bundled runtime filename differs from the platform");
+            assert.equal(execFileSync(path.join(bundle, "runtime", runtime), ["--version"], { encoding: "utf8", timeout: 10000 }).trim(),
+              expected, "Bundled Node.js executable version differs from the pin");
+            console.log("Verified bundled Node.js " + expected);
+          '
+      - name: Install external SCIP compiler for enrichment smoke only
+        if: matrix.node == '24.21.0'
+        shell: bash
+        run: |
+          npm install --prefix "$RUNNER_TEMP/scip-tool" --no-save --no-package-lock --no-audit --no-fund @sourcegraph/scip-typescript@0.4.0
+          echo "$RUNNER_TEMP/scip-tool/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Test bundled runtime with isolated HOME and no NODE_PATH
+        if: matrix.node == '24.21.0'
+        env:
+          CODE_ATLAS_SCIP_SMOKE: "1"
+        run: node scripts/smoke-release-bundle.mjs .release/bundle
+      - name: Snapshot installed artifact content
+        if: matrix.node == '24.21.0'
+        run: node scripts/verify-release-archive.mjs snapshot .release/bundle .release/integrity.json
+      - name: Archive verified candidate (Unix)
+        if: matrix.node == '24.21.0' && runner.os != 'Windows'
+        run: tar -C .release/bundle -czf portable-candidate.tar.gz .
+      - name: Archive verified candidate (Windows)
+        if: matrix.node == '24.21.0' && runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path '.release/bundle/*' -DestinationPath portable-candidate.zip -CompressionLevel Optimal
+      - name: Extract and verify archive (Unix)
+        if: matrix.node == '24.21.0' && runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir .release/extracted
+          tar -xzf portable-candidate.tar.gz -C .release/extracted
+          node scripts/verify-release-archive.mjs verify .release/extracted .release/integrity.json
+      - name: Extract and verify archive (Windows)
+        if: matrix.node == '24.21.0' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Expand-Archive portable-candidate.zip -DestinationPath .release/extracted
+          node scripts/verify-release-archive.mjs verify .release/extracted .release/integrity.json
+      - name: Recheck extracted artifact runtime
+        if: matrix.node == '24.21.0'
+        env:
+          CODE_ATLAS_SCIP_SMOKE: "1"
+        run: node scripts/smoke-release-bundle.mjs .release/extracted
+      - name: Record native sizes and archive checksum
+        if: matrix.node == '24.21.0'
+        shell: bash
+        run: |
+          node --input-type=module -e 'import fs from "node:fs"; import crypto from "node:crypto"; const archive=fs.readdirSync(".").find(name=>/^portable-candidate\.(tar\.gz|zip)$/.test(name)); const bytes=fs.readFileSync(archive); const inventory=JSON.parse(fs.readFileSync(".release/integrity.json")); const metrics={node:process.version,platform:process.platform,arch:process.arch,archive,archiveBytes:bytes.length,sha256:crypto.createHash("sha256").update(bytes).digest("hex"),installedLogicalBytes:inventory.logicalBytes,installedAllocatedBytes:inventory.allocatedBytes}; fs.writeFileSync(".release/metrics.json", JSON.stringify(metrics,null,2)); console.log(metrics);'
+      - name: Record independent strict and differential status
+        if: always()
+        shell: bash
+        run: |
+          if [[ -f .evidence/comparison.json ]]; then
+            node --input-type=module -e 'import fs from "node:fs";const r=JSON.parse(fs.readFileSync(".evidence/comparison.json"));fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `CA-01 exact PR base ${process.env.CA01_BASE}; strict baseline: ${r.strictGreen.baseline?"PASS":"FAIL"}; strict candidate: ${r.strictGreen.candidate?"PASS":"FAIL"}; raw differential: ${r.differentialPass?"PASS":"FAIL"}. Baseline failures: ${r.baseline.fail}; candidate failures: ${r.candidate.fail}; reviewed location pairs: 0. Distinct parser-contract diagnostic only. Pinned legacy parity and independent frozen attestation remain separate; no merge or release authorization.\n`);'
+          else
+            echo 'CA-01 comparison NOT RUN or incomplete; no qualification claim.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca03-source-${{ matrix.target.platform }}-node${{ matrix.node }}
+          path: |
+            .evidence/
+            .release/integrity.json
+            .release/metrics.json
+            .release/pruning.json
+            portable-candidate.*
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
