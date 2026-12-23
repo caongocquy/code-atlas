@@ -36,7 +36,13 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          mkdir -p .evidence
+          mkdir -p .evidence node_modules/.bin
+          chmod +x dist/cli.js
+          ln -sf "$PWD/dist/cli.js" node_modules/.bin/code-atlas
+          export CODE_ATLAS_CLI="$PWD/node_modules/.bin/code-atlas"
+          export PATH="$PWD/node_modules/.bin:$PATH"
+          test -x "$CODE_ATLAS_CLI"
+          "$CODE_ATLAS_CLI" --version
           node --import tsx/esm --test --test-concurrency=2 test/*.test.ts 2>&1 | tee .evidence/full-test.log
           git diff --exit-code
       - uses: actions/upload-artifact@v4
