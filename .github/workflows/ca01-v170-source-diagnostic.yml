@@ -1,0 +1,192 @@
+name: CA-01 exact release-source differential (non-release)
+
+on:
+  push:
+    branches:
+      - diagnostic/ca02-v170-8d314cf
+    paths:
+      - .github/workflows/ca01-v170-source-diagnostic.yml
+
+permissions:
+  contents: read
+
+jobs:
+  native-package:
+    uses: caongocquy/code-atlas/.github/workflows/tree-sitter-installation.yml@8d314cfaa690dc9d35a02db05296d48d410c5779
+    with:
+      ref: 8d314cfaa690dc9d35a02db05296d48d410c5779
+      assemble_only: true
+      ca01: false
+
+  ca01-exact-source:
+    needs: native-package
+    name: CA-01 ${{ matrix.target.platform }} Node ${{ matrix.node }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - runner: macos-15
+            platform: darwin-arm64
+          - runner: macos-15-intel
+            platform: darwin-x64
+          - runner: ubuntu-22.04
+            platform: linux-x64
+          - runner: windows-2022
+            platform: win32-x64
+        node: ['22.23.3', '24.21.0']
+    runs-on: ${{ matrix.target.runner }}
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    env:
+      CA01_BASE: 5e685ffef634c07c1de04aefda033810534bd03c
+      CA01_CANDIDATE: 8d314cfaa690dc9d35a02db05296d48d410c5779
+      CODE_ATLAS_EVAL_OFFLINE: '1'
+    steps:
+      - name: Preserve committed fixture bytes before checkout
+        shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: 8d314cfaa690dc9d35a02db05296d48d410c5779
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          ref: 5e685ffef634c07c1de04aefda033810534bd03c
+          persist-credentials: false
+          path: .release-base
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: code-atlas-parser-consumer-package
+          path: .ca01-package
+      - name: Verify target and equivalent dependency inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C .release-base rev-parse HEAD)" = "$CA01_BASE"
+          test "$(git rev-parse HEAD)" = "$CA01_CANDIDATE"
+          node --input-type=module -e 'import fs from "node:fs";import assert from "node:assert/strict";const base=JSON.parse(fs.readFileSync(".release-base/package.json"));const candidate=JSON.parse(fs.readFileSync("package.json"));assert.equal(base.version,"1.6.3");assert.equal(candidate.version,"1.7.0");delete base.version;delete candidate.version;assert.deepEqual(candidate,base);'
+          git merge-base --is-ancestor "$CA01_BASE" HEAD
+          git diff --exit-code "$CA01_BASE" -- pnpm-lock.yaml scripts/parser-sources.json scripts/compare-ca01-tests.mjs scripts/run-ca01-suite.mjs scripts/ca01-test-reporter.mjs
+          corepack enable
+          corepack prepare pnpm@11.22.0 --activate
+          mkdir -p .evidence
+          node -p 'JSON.stringify({target:process.env.CA01_BASE,node:process.version,platform:process.platform,arch:process.arch})' > .evidence/runtime.json
+          git rev-parse HEAD > .evidence/candidate-head.txt
+      - name: Restore identical pinned parser distribution
+        shell: bash
+        run: |
+          package=$(find .ca01-package -type f -name '*.tgz' -print)
+          test "$(printf '%s\n' "$package" | wc -l | tr -d '[:space:]')" -eq 1
+          test -n "$package"
+          mkdir -p vendor .release-base/vendor
+          tar -xzf "$package" --strip-components=2 -C vendor package/vendor/parsers
+          cp -R vendor/parsers .release-base/vendor/parsers
+          node scripts/parser-distribution.mjs verify --all-targets
+          node .release-base/scripts/parser-distribution.mjs verify --all-targets
+      - name: Install and build both revisions
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Native dependency postinstalls may encounter transient CDN failures.
+          install_locked() {
+            local attempt
+            for attempt in 1 2 3; do
+              if pnpm "$@" install --frozen-lockfile; then
+                return 0
+              fi
+              if [[ "$attempt" -eq 3 ]]; then
+                echo 'Locked dependency install failed after 3 attempts.' >&2
+                return 1
+              fi
+              sleep "$((attempt * 10))"
+            done
+          }
+          # TS 7 locates its bundled lib files relative to the native executable.
+          # Avoid a content-store executable path on Windows; keep locked package bytes.
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            pnpm config set --location=global packageImportMethod copy
+            test "$(pnpm config get packageImportMethod)" = "copy"
+          fi
+          install_locked
+          pnpm build
+          pnpm exec tsc --noEmit
+          pnpm lint
+          install_locked --dir .release-base
+          (cd .release-base && pnpm build)
+      - name: Require CA-01 focused contracts and comparator checks
+        shell: bash
+        run: |
+          node --import tsx/esm --test test/ca01-mcp-response.test.ts test/ca01-response-budget.test.ts test/ca01-mcp-stdio.test.ts test/ca01-qualification.test.ts test/ca01-ci-regression.test.ts test/ca01-reviewed-identity-migration.test.ts test/ca01-reviewed-location-pairs.test.ts test/ca01-reviewed-source-pairs.test.ts test/phase14g-mcp-response-efficiency.test.ts test/phase15e-mcp-metadata.test.ts > .evidence/focused.tap 2>&1
+      - name: Capture complete suites
+        id: suites
+        shell: bash
+        run: |
+          baseline_root="$(node -p 'require("node:path").resolve(".release-base")')"
+          output_root="$(node -p 'require("node:path").resolve(".evidence")')"
+          recorder="$(node -p 'require("node:path").resolve("scripts/run-ca01-suite.mjs")')"
+          run_suite() {
+            mkdir -p node_modules/.bin
+            chmod +x dist/cli.js
+            if [[ "$RUNNER_OS" == "Windows" ]]; then
+              # Pass Windows paths as data so printf cannot consume their backslashes.
+              printf '%s\r\n' '@echo off' 'node "%~dp0..\..\dist\cli.js" %*' > node_modules/.bin/code-atlas.cmd
+              export CODE_ATLAS_CLI="$(node -p 'require("node:path").resolve("node_modules/.bin/code-atlas.cmd")')"
+            else
+              ln -sf "$PWD/dist/cli.js" node_modules/.bin/code-atlas
+              export CODE_ATLAS_CLI="$(node -p 'require("node:path").resolve("node_modules/.bin/code-atlas")')"
+            fi
+            export PATH="$PWD/node_modules/.bin:$PATH"
+            node "$recorder" "$1"
+          }
+          (cd .release-base && run_suite "$output_root/baseline")
+          run_suite "$output_root/candidate"
+      - name: Compare full assertion trees against exact PR base
+        if: ${{ always() && !cancelled() && steps.suites.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline_root="$(node -p 'require("node:path").resolve(".release-base")')"
+          output_root="$(node -p 'require("node:path").resolve(".evidence")')"
+          candidate_root="$(node -p 'process.cwd()')"
+          temp_root="$(node -p 'require("node:os").tmpdir()')"
+          # Current master diagnostic has no moved test identities. Require the
+          # unchanged baseline comparator, with no historical migration or waiver.
+          node .release-base/scripts/compare-ca01-tests.mjs "$output_root/baseline" "$output_root/candidate" "$output_root/comparison.json" "$baseline_root" "$candidate_root" "$temp_root"
+          node --input-type=module -e 'import fs from "node:fs";const r=JSON.parse(fs.readFileSync(".evidence/comparison.json","utf8"));if(!r.strictGreen.baseline||!r.strictGreen.candidate||!r.differentialPass)throw new Error("Integration comparison did not qualify");'
+      - name: Record independent test identity evidence
+        if: ${{ always() && !cancelled() && steps.suites.outcome == 'success' }}
+        shell: bash
+        run: |
+          node scripts/ca01-test-identity-audit.mjs .evidence/baseline.jsonl .evidence/candidate.jsonl .evidence/identity-audit.json || true
+      - name: Pack and verify clean consumer MCP contract
+        if: ${{ always() && !cancelled() && steps.suites.outcome == 'success' }}
+        shell: bash
+        run: |
+          mkdir -p .ca01-consumer
+          printf '{"name":"ca01-ci-consumer","private":true}\n' > .ca01-consumer/package.json
+          tarball=$(npm pack --silent --pack-destination .ca01-package | tail -n 1)
+          tarball="$(pwd)/.ca01-package/$tarball"
+          npm install --prefix .ca01-consumer --ignore-scripts --no-audit --no-fund "$tarball" > .evidence/consumer-install.log 2>&1
+          node scripts/ca01-packed-mcp-smoke.mjs .ca01-consumer .evidence/packed-mcp.json
+      - name: Record independent strict and differential status
+        if: always()
+        shell: bash
+        run: |
+          if [[ -f .evidence/comparison.json ]]; then
+            node --input-type=module -e 'import fs from "node:fs";const r=JSON.parse(fs.readFileSync(".evidence/comparison.json"));fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `CA-01 exact PR base ${process.env.CA01_BASE}; strict baseline: ${r.strictGreen.baseline?"PASS":"FAIL"}; strict candidate: ${r.strictGreen.candidate?"PASS":"FAIL"}; raw differential: ${r.differentialPass?"PASS":"FAIL"}. Baseline failures: ${r.baseline.fail}; candidate failures: ${r.candidate.fail}; reviewed location pairs: 0. Diagnostic only. Pinned legacy parity and independent frozen attestation remain separate; no merge or release authorization.\n`);'
+          else
+            echo 'CA-01 comparison NOT RUN or incomplete; no qualification claim.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca01-${{ matrix.target.platform }}-node${{ matrix.node }}
+          path: |
+            .evidence/
+          include-hidden-files: true
+          if-no-files-found: error
