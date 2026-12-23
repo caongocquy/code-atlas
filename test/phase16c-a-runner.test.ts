@@ -23,7 +23,31 @@ test("retrieval evaluation is deterministic and measures all required stages and
   const immutableBefore = await immutableHashes();
   try {
     const result = await runRetrievalEval({ repoRoot, outputDirectory });
-    const repeated = await runRetrievalEval({ repoRoot, outputDirectory: repeatedOutputDirectory });
+    const repeated = await runRetrievalEval({ repoRoot, outputDirectory: repeatedOutputDirectory, performance: true });
+    const performanceName = "retrieval-eval-performance.json";
+    await assert.rejects(readFile(path.join(outputDirectory, performanceName)), { code: "ENOENT" });
+    const performance = JSON.parse(await readFile(path.join(repeatedOutputDirectory, performanceName), "utf8"));
+    assert.equal(performance.schemaVersion, 1);
+    assert.equal(performance.samples.length, 40 * 3 * 2);
+    assert.equal(performance.repeats, 3);
+    assert.ok(performance.processMaxRssKiB > 0);
+    assert.deepEqual(performance.source, repeated.report.source);
+    assert.deepEqual(performance.hashes, repeated.report.hashes);
+    for (const item of result.report.cases) {
+      const samples = performance.samples.filter((sample: { caseId: string }) => sample.caseId === item.id);
+      assert.equal(samples.length, 6);
+      assert.equal(samples.filter((sample: { graphEnabled: boolean }) => sample.graphEnabled).length, 3);
+      for (const sample of samples) {
+        assert.equal(sample.split, item.split);
+        assert.ok(Object.values(sample.metrics).every(value => typeof value === "number" && Number.isFinite(value) && value >= 0));
+        assert.ok(sample.wallMs >= 0 && sample.contextBytes >= 0 && sample.contextTokens >= 0);
+        if (!sample.graphEnabled) assert.equal(sample.graphNodesAdded, 0);
+      }
+    }
+    const heldOut = performance.summaries.filter((summary: { split: string }) => summary.split === "held-out");
+    assert.equal(heldOut.length, 2);
+    assert.ok(heldOut.every((summary: { count: number; wallMs: { p50: number; p95: number } }) => summary.count === 78 && summary.wallMs.p95 >= summary.wallMs.p50));
+    assert.equal(JSON.stringify(repeated.report.cases), JSON.stringify(result.report.cases));
     const frozenBaseline = JSON.parse(await readFile(path.join(repoRoot, "artifacts/retrieval-eval-baseline.json"), "utf8")) as { hashes: { evaluator: string } };
     const digest = (value: unknown): string => createHash("sha256").update(JSON.stringify(value)).digest("hex");
     assert.equal(digest(repeated.report.cases), digest(result.report.cases), "fresh temporary fixture roots should produce identical measured cases");
@@ -70,6 +94,14 @@ test("retrieval evaluation is deterministic and measures all required stages and
     assert.match(await readFile(result.markdownPath, "utf8"), /RRF k 60/);
     assert.match(await readFile(result.markdownPath, "utf8"), /Judged coverage @5/);
     assert.match(await readFile(result.markdownPath, "utf8"), /Development vs held-out/);
+    const markdown = await readFile(result.markdownPath, "utf8");
+    assert.match(markdown, /\| held-out \| hybridGraphExpansion \|/);
+    assert.match(markdown, /\| graph-dependent \| hybridGraphExpansion \|/);
+    assert.doesNotMatch(markdown, /hybrid::hybridGraphExpansion/);
+    assert.match(markdown, /## Paired graph contribution/);
+    assert.match(markdown, /\| split \| held-out \| 26 \| 1 \| 24 \| 0 \| 1 \| 0\.020 \| -0\.155 \| -0\.010 \|/);
+    assert.match(markdown, /\| query class \| graph-dependent \|/);
+    assert.match(markdown, /\| fixture family \| workflow \|/);
     assert.match(await readFile(result.markdownPath, "utf8"), /TaskContext admitted relevant/);
     assert.match(await readFile(result.markdownPath, "utf8"), /TaskContext missed relevant items/);
     assert.match(await readFile(result.markdownPath, "utf8"), /Unjudged @5/);

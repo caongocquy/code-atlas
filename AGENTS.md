@@ -2,6 +2,23 @@
 
 This repository is **CodeAtlas**.
 
+## Agent skills
+
+### Issue tracker
+
+Local issues and specs use Markdown in `.scratch/`. When available, read
+`docs/agents/issue-tracker.md` before creating or fetching local tickets.
+For roadmap tasks, use the Notion workflow below.
+
+### Triage labels
+
+For local ticket triage, read `docs/agents/triage-labels.md` when available.
+
+### Domain docs
+
+Single-context: root `GLOSSARY.md` and `docs/adr/`. Read these and
+`docs/agents/domain.md` when available before exploring domain concepts.
+
 ## Local project guidance
 
 @docs/plan.md
@@ -106,12 +123,59 @@ This project is indexed by GitNexus as **code-atlas** (604 symbols, 1692 relatio
 <!-- gitnexus:end -->
 
 <!-- code-atlas:start -->
-## CodeAtlas guidance
+## CodeAtlas — Code Intelligence
 
-CodeAtlas provides local code intelligence through MCP when available:
-- use `repository_status` to check indexed capabilities
-- use `search_code` and `get_symbol` for precise navigation
-- indexed capabilities: graph=stale, lexical=stale
-- if results report `mayBeIncomplete`, verify the relevant source files directly
-- fall back to direct source inspection whenever CodeAtlas is unavailable or stale
+CodeAtlas provides local code intelligence through MCP when available.
+Check current index capabilities with `repository_status` before relying on them.
+
+### MCP tools
+
+| Task | Use |
+| --- | --- |
+| Check index freshness/capabilities | `repository_status` |
+| Find code or symbols | `search_code`, `get_symbol` |
+| Explain incomplete evidence | `explain_incomplete` |
+| Compare structural changes | `graph_delta` |
+| Check architecture drift | `architecture_drift` |
+| Evaluate change policy | `change_gate` |
+
+### CLI
+
+| Task | Command |
+| --- | --- |
+| Check repository/index status | `code-atlas status` |
+| Refresh changed files | `code-atlas sync` |
+| Rebuild the full index | `code-atlas index` |
+
+If a capability is stale, run `code-atlas sync` before relying on graph or lexical results.
+
+Graph tools are unavailable until graph is ready; use direct source inspection when needed.
+
+### Safety
+
+- `mayBeIncomplete=true` means CodeAtlas evidence is incomplete.
+- `risk=unknown` means CodeAtlas cannot safely classify the change because graph evidence is incomplete.
+- When `mayBeIncomplete=true`, negative results such as no callers or no impact are not authoritative.
+- For risky changes with incomplete coverage, combine CodeAtlas evidence with direct source verification.
+- Do not treat `risk=low` as authoritative when coverage is incomplete.
+- If CodeAtlas is unavailable, fall back to direct source inspection.
+
+### Reporting
+
+- When CodeAtlas materially contributes to a task, briefly report the relevant findings in the final task report.
+- If relevant CodeAtlas analysis is unavailable, briefly state why and which fallback was used.
+- When `mayBeIncomplete=true` materially affects confidence, mention the incomplete graph evidence and any direct source verification performed.
+- Do not add CodeAtlas used boilerplate to trivial tasks where it was not relevant; keep final reports concise.
 <!-- code-atlas:end -->
+
+## Notion roadmap workflow
+
+For roadmap work, follow [docs/NOTION.md](docs/NOTION.md). When Notion access is
+available, inspect the relevant task and its acceptance criteria before
+implementation. Audit the current `HEAD` and working tree before proposing
+changes, and check existing functionality before designing a duplicate.
+Reference the `CA-XX` task ID in implementation plans and PR descriptions.
+Update Notion status only when repository evidence supports it; never mark a
+task Done before all acceptance criteria are met, and never silently replace
+Notion content. If Notion is unavailable, use repository documentation and
+state that limitation; do not claim Notion was updated.

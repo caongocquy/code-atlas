@@ -21,6 +21,7 @@ async function main(): Promise<void> {
   }
   const result = await runRetrievalEval({
     repoRoot: root,
+    performance: args.includes("--performance"),
     outputDirectory: path.resolve(root, args.find((arg) => arg.startsWith("--output-dir="))?.split("=").slice(1).join("=") ?? "artifacts"),
     datasetPath: path.resolve(root, args.find((arg) => arg.startsWith("--dataset="))?.split("=").slice(1).join("=") ?? "eval/retrieval/dataset.json"),
   });
