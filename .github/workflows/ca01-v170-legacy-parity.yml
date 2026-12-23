@@ -1,0 +1,90 @@
+name: CA-01 pinned legacy parity (non-release)
+
+on:
+  push:
+    branches:
+      - diagnostic/ca02-v170-8d314cf
+    paths:
+      - .github/workflows/ca01-v170-legacy-parity.yml
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  parity:
+    name: Legacy parity ${{ matrix.os }} Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-2022, macos-15, macos-15-intel]
+        node: ['22.23.3', '24.21.0']
+    defaults:
+      run:
+        shell: bash
+    env:
+      CODE_ATLAS_EVAL_OFFLINE: '1'
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: 8d314cfaa690dc9d35a02db05296d48d410c5779
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: c2aba29eb786fd163eff780442f822fe7aadcd16
+          path: legacy-base
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Retrieve verified native package from exact-candidate diagnostic
+        uses: actions/download-artifact@v4
+        with:
+          name: code-atlas-parser-consumer-package
+          run-id: 51205643009
+          github-token: ${{ github.token }}
+          path: parser-package
+      - name: Verify revisions and identical parser inputs
+        run: |
+          set -euo pipefail
+          test "$(git -C candidate rev-parse HEAD)" = "8d314cfaa690dc9d35a02db05296d48d410c5779"
+          test "$(git -C legacy-base rev-parse HEAD)" = "c2aba29eb786fd163eff780442f822fe7aadcd16"
+          cmp candidate/pnpm-lock.yaml legacy-base/pnpm-lock.yaml
+          cmp candidate/scripts/parser-sources.json legacy-base/scripts/parser-sources.json
+          package=$(find parser-package -type f -name '*.tgz' -print)
+          test -n "$package"
+          test "$(printf '%s\n' "$package" | wc -l | tr -d '[:space:]')" -eq 1
+          mkdir -p candidate/vendor legacy-base/vendor
+          tar -xzf "$package" --strip-components=2 -C candidate/vendor package/vendor/parsers
+          cp -R candidate/vendor/parsers legacy-base/vendor/parsers
+          (cd candidate && node scripts/parser-distribution.mjs verify --all-targets)
+          (cd legacy-base && node scripts/parser-distribution.mjs verify --all-targets)
+      - name: Install pinned dependencies in both revisions
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack prepare pnpm@11.22.0 --activate
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            pnpm config set --location=global packageImportMethod copy
+            test "$(pnpm config get packageImportMethod)" = copy
+          fi
+          for dir in candidate legacy-base; do
+            (cd "$dir" && pnpm install --frozen-lockfile)
+          done
+      - name: Execute unchanged pinned legacy comparator
+        working-directory: candidate
+        run: |
+          mkdir -p .evidence
+          node --import tsx/esm eval/mcp/legacy-parity.ts ../legacy-base --integration-target
+          git diff --exit-code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pinned-legacy-parity-${{ matrix.os }}-node-${{ matrix.node }}
+          path: candidate/.evidence/
+          include-hidden-files: true
+          if-no-files-found: error
