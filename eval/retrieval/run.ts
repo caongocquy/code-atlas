@@ -645,10 +645,24 @@ function markdownReport(report: RetrievalEvalReport): string {
   ];
   for (const [stage, metrics] of Object.entries(report.aggregates.byStage)) lines.push(`| ${stage} | ${fmt(metrics.mrrAt5)} | ${fmt(metrics.recallAt5)} | ${fmt(metrics.recallAt10)} | ${fmt(metrics.hitAt1)} | ${fmt(metrics.judgedCoverageAt5)} | ${fmt(metrics.judgedCoverageAt10)} | ${metrics.unjudgedAt5 ?? 0} | ${metrics.unjudgedAt10 ?? 0} | ${fmt(metrics.canonicalDuplicateRate)} | ${fmt(metrics.judgedNoiseRate)} |`);
   lines.push("", "## Development vs held-out", "", "| Split | Stage | MRR@5 | Recall@5 | Recall@10 | Hit@1 | Judged coverage @5 | Judged coverage @10 | Unjudged @5 | Unjudged @10 |", "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
-  for (const [split, groups] of Object.entries(report.aggregates.bySplit)) for (const [stage, metrics] of Object.entries(groups)) lines.push(`| ${split} | ${stage} | ${fmt(metrics.mrrAt5)} | ${fmt(metrics.recallAt5)} | ${fmt(metrics.recallAt10)} | ${fmt(metrics.hitAt1)} | ${fmt(metrics.judgedCoverageAt5)} | ${fmt(metrics.judgedCoverageAt10)} | ${metrics.unjudgedAt5 ?? 0} | ${metrics.unjudgedAt10 ?? 0} |`);
-  for (const [title, aggregates] of [["Hybrid aggregate by query class", report.aggregates.byQueryClass], ["Hybrid aggregate by fixture family", report.aggregates.byFixtureFamily]] as const) {
+  for (const [split, groups] of Object.entries(report.aggregates.bySplit)) for (const [key, metrics] of Object.entries(groups)) lines.push(`| ${split} | ${key.slice(key.lastIndexOf("::") + 2)} | ${fmt(metrics.mrrAt5)} | ${fmt(metrics.recallAt5)} | ${fmt(metrics.recallAt10)} | ${fmt(metrics.hitAt1)} | ${fmt(metrics.judgedCoverageAt5)} | ${fmt(metrics.judgedCoverageAt10)} | ${metrics.unjudgedAt5 ?? 0} | ${metrics.unjudgedAt10 ?? 0} |`);
+  for (const [title, aggregates] of [["Aggregate by query class", report.aggregates.byQueryClass], ["Aggregate by fixture family", report.aggregates.byFixtureFamily]] as const) {
     lines.push("", `## ${title}`, "", "| Group | Stage | MRR@5 | Recall@5 | Recall@10 | Hit@1 | Judged coverage @5 | Judged coverage @10 | Unjudged @5 | Unjudged @10 |", "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
-    for (const [group, metrics] of Object.entries(aggregates)) lines.push(`| ${group} | hybrid | ${fmt(metrics.mrrAt5)} | ${fmt(metrics.recallAt5)} | ${fmt(metrics.recallAt10)} | ${fmt(metrics.hitAt1)} | ${fmt(metrics.judgedCoverageAt5)} | ${fmt(metrics.judgedCoverageAt10)} | ${metrics.unjudgedAt5 ?? 0} | ${metrics.unjudgedAt10 ?? 0} |`);
+    for (const [key, metrics] of Object.entries(aggregates)) lines.push(`| ${key.slice(0, key.lastIndexOf("::"))} | ${key.slice(key.lastIndexOf("::") + 2)} | ${fmt(metrics.mrrAt5)} | ${fmt(metrics.recallAt5)} | ${fmt(metrics.recallAt10)} | ${fmt(metrics.hitAt1)} | ${fmt(metrics.judgedCoverageAt5)} | ${fmt(metrics.judgedCoverageAt10)} | ${metrics.unjudgedAt5 ?? 0} | ${metrics.unjudgedAt10 ?? 0} |`);
+  }
+  lines.push("", "## Paired graph contribution", "", "Graph expansion minus hybrid, on the same queries. Wins/ties/losses use Recall@10; unavailable pairs are excluded from each metric's mean, not counted as ties. Lower judged coverage means more evidence needs labeling.", "", "| Scope | Group | Cases | Wins | Ties | Losses | Unavailable | Δ Recall@10 | Δ judged coverage@10 | Δ noise rate |", "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
+  for (const [scope, field] of [["split", "split"], ["query class", "queryClass"], ["fixture family", "fixture"]] as const) {
+    for (const group of [...new Set(report.cases.map((item) => item[field]))].sort()) {
+      const cases = report.cases.filter((item) => item[field] === group);
+      const deltas = (metric: "recallAt10" | "judgedCoverageAt10" | "judgedNoiseRate"): number[] => cases.flatMap((item) => {
+        const before = item.stages.hybrid.metrics[metric];
+        const after = item.stages.hybridGraphExpansion.metrics[metric];
+        return before === null || after === null ? [] : [after - before];
+      });
+      const recall = deltas("recallAt10");
+      const mean = (values: number[]): number | null => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+      lines.push(`| ${scope} | ${group} | ${cases.length} | ${recall.filter((value) => value > 0).length} | ${recall.filter((value) => value === 0).length} | ${recall.filter((value) => value < 0).length} | ${cases.length - recall.length} | ${fmt(mean(recall))} | ${fmt(mean(deltas("judgedCoverageAt10")))} | ${fmt(mean(deltas("judgedNoiseRate")))} |`);
+    }
   }
   lines.push("", "## Semantic profile comparison", "", "| Profile | MRR@5 | Recall@5 | Recall@10 |", "| --- | ---: | ---: | ---: |");
   for (const name of PROFILE_NAMES) { const metrics = report.semanticComparison[name]!; lines.push(`| ${name} | ${fmt(metrics.mrrAt5)} | ${fmt(metrics.recallAt5)} | ${fmt(metrics.recallAt10)} |`); }

@@ -70,6 +70,14 @@ test("retrieval evaluation is deterministic and measures all required stages and
     assert.match(await readFile(result.markdownPath, "utf8"), /RRF k 60/);
     assert.match(await readFile(result.markdownPath, "utf8"), /Judged coverage @5/);
     assert.match(await readFile(result.markdownPath, "utf8"), /Development vs held-out/);
+    const markdown = await readFile(result.markdownPath, "utf8");
+    assert.match(markdown, /\| held-out \| hybridGraphExpansion \|/);
+    assert.match(markdown, /\| graph-dependent \| hybridGraphExpansion \|/);
+    assert.doesNotMatch(markdown, /hybrid::hybridGraphExpansion/);
+    assert.match(markdown, /## Paired graph contribution/);
+    assert.match(markdown, /\| split \| held-out \| 26 \| 1 \| 24 \| 0 \| 1 \| 0\.020 \| -0\.155 \| -0\.010 \|/);
+    assert.match(markdown, /\| query class \| graph-dependent \|/);
+    assert.match(markdown, /\| fixture family \| workflow \|/);
     assert.match(await readFile(result.markdownPath, "utf8"), /TaskContext admitted relevant/);
     assert.match(await readFile(result.markdownPath, "utf8"), /TaskContext missed relevant items/);
     assert.match(await readFile(result.markdownPath, "utf8"), /Unjudged @5/);
