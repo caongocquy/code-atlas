@@ -82,15 +82,7 @@ function fixture() {
     const provenance = JSON.stringify({ name, version: patch?.grammarVersion ?? version, license });
     writeFileSync(path.join(destination, 'package.json'), provenance);
     writeFileSync(path.join(destination, 'LICENSE'), `License: ${license}\n`);
-    const files: Record<string, string> = { 'package.json': sha256(provenance), LICENSE: sha256(`License: ${license}\n`) };
-    if (patch) {
-      for (const relative of Object.keys(patch.after)) {
-        const content = `synthetic patched source for ${relative}\n`;
-        mkdirSync(path.dirname(path.join(destination, relative)), { recursive: true });
-        writeFileSync(path.join(destination, relative), content);
-        files[relative] = patch.after[relative] = sha256(content);
-      }
-    }
+    const files = fixturePackageFiles(destination, provenance, license, patch);
     const prebuilds: Record<string, Array<{ file: string; sha256: string }>> = {};
     for (const platform of platforms) {
       const filename = patch || (name === sources.runtime.name && platform === 'linux-x64') ? `prebuilds/${platform}/napi.node` : `prebuilds/${platform}/parser.node`;
@@ -108,7 +100,6 @@ function fixture() {
     }
     return { name, version, integrity, sourceSha256: 'a'.repeat(64), ...(patch ? { patchSha256: patch.sha256 } : {}), sourceManifest: { name, version, license }, files, licenseFiles: { LICENSE: files.LICENSE }, prebuilds };
   });
-  writeFileSync(path.join(root, 'scripts/parser-sources.json'), JSON.stringify(fixtureSources));
   const buildLicenseFiles: Record<string, string> = {};
   for (const version of ['7.1.1', '8.9.2']) {
     const relative = `BUILD_LICENSES/node-addon-api-${version}/LICENSE.md`;
@@ -118,12 +109,12 @@ function fixture() {
     writeFileSync(absolute, contents);
     buildLicenseFiles[relative] = sha256(contents);
   }
-  writeFileSync(path.join(root, 'vendor/parsers/parser-distribution.json'), JSON.stringify({
+  writeFixtureDistribution(root, fixtureSources, {
     schemaVersion: 1,
     runtime: 'tree-sitter@0.25.1',
     build: { napiVersion: 8, nodeAddonApiVersion: '7.1.1', runtimeLinuxAddonApiVersion: '8.9.2', runtimeLinuxCompilers: { cc: '/usr/bin/gcc-11', cxx: '/usr/bin/g++-11', baseline: 'ubuntu-22.04' }, licenseFiles: buildLicenseFiles },
     packages,
-  }, null, 2));
+  });
   assert.ok(packages.every((pkg) => pkg.prebuilds[nativeHost]?.length));
   return root;
 }
@@ -143,8 +134,7 @@ function prebuildFixture(root: string) {
         name: source.name,
         version: target === 'darwin-arm64' && source.name === 'tree-sitter-kotlin' ? '0.0.0' : source.version,
         integrity: source.integrity,
-        sourceSha256: 'b'.repeat(64),
-        ...(source.patch ? { patchSha256: source.patch.sha256 } : {}),
+        ...fixtureArtifactProvenance(source),
         sha256: sha256(bytes),
         addonApiVersion: source.name === 'tree-sitter' ? '8.9.2' : '7.1.1',
         ...(source.name === 'tree-sitter' ? { toolchain: { cc: '/usr/bin/gcc-11', ccVersion: '11.4.0', cxx: '/usr/bin/g++-11', cxxVersion: '11.4.0', baseline: 'ubuntu-22.04' } } : {}),
@@ -312,7 +302,6 @@ test('artifactFiles accepts the Linux runtime plus Kotlin and Dart binaries', as
     assert.deepEqual(Object.keys(artifacts).sort(), ['tree-sitter-dart.node', 'tree-sitter-javascript.node', 'tree-sitter-kotlin.node', 'tree-sitter-runtime.node']);
     assert.deepEqual(Object.keys(artifacts['tree-sitter-kotlin.node']), ['bytes', 'sourceSha256', 'addonApiVersion']);
     assert.equal(artifacts['tree-sitter-kotlin.node'].sourceSha256, 'b'.repeat(64));
-    assert.equal(artifacts['tree-sitter-javascript.node'].patchSha256, sources.grammars.find(({ name }: { name: string }) => name === 'tree-sitter-javascript').patch.sha256);
     assert.equal(artifacts['tree-sitter-runtime.node'].addonApiVersion, '8.9.2');
     assert.equal(artifacts['tree-sitter-runtime.node'].toolchain.baseline, 'ubuntu-22.04');
   } finally {
@@ -372,6 +361,8 @@ test('artifactFiles rejects the JavaScript binary with an incorrect patch digest
   const root = mkdtempSync(path.join(os.tmpdir(), 'parser-artifact-input-'));
   try {
     prebuildFixture(root);
+    const artifacts = await artifactFiles(path.join(root, '.parser-build'), 'linux-x64');
+    assert.equal(artifacts['tree-sitter-javascript.node'].patchSha256, sources.grammars.find(({ name }: { name: string }) => name === 'tree-sitter-javascript').patch.sha256);
     const manifestPath = path.join(root, '.parser-build/linux-x64/manifest.json');
     const manifest = JSON.parse(String(readFileSync(manifestPath)));
     manifest.packages['tree-sitter-javascript.node'].patchSha256 = '0'.repeat(64);
@@ -401,3 +392,27 @@ test('verify rejects an unlisted upstream JavaScript prebuild even if inventory 
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+// Keep the existing registration locations stable for the strict CA-01 comparator.
+// These helpers only construct synthetic parser provenance and never modify the oracle.
+function fixturePackageFiles(destination: string, provenance: string, license: string, patch?: { after: Record<string, string> }) {
+  const files: Record<string, string> = { 'package.json': sha256(provenance), LICENSE: sha256(`License: ${license}\n`) };
+  if (patch) {
+    for (const relative of Object.keys(patch.after)) {
+      const content = `synthetic patched source for ${relative}\n`;
+      mkdirSync(path.dirname(path.join(destination, relative)), { recursive: true });
+      writeFileSync(path.join(destination, relative), content);
+      files[relative] = patch.after[relative] = sha256(content);
+    }
+  }
+  return files;
+}
+
+function writeFixtureDistribution(root: string, fixtureSources: unknown, distribution: unknown) {
+  writeFileSync(path.join(root, 'scripts/parser-sources.json'), JSON.stringify(fixtureSources));
+  writeFileSync(path.join(root, 'vendor/parsers/parser-distribution.json'), JSON.stringify(distribution, null, 2));
+}
+
+function fixtureArtifactProvenance(source: { patch?: { sha256: string } }) {
+  return { sourceSha256: 'b'.repeat(64), ...(source.patch ? { patchSha256: source.patch.sha256 } : {}) };
+}
