@@ -7,8 +7,14 @@
 .code-rag/
 .codeatlas/
 
+# Local issue tracker
+.scratch/
+
 # Internal architecture / migration docs
 docs/
+!docs/
+docs/*
+!docs/NOTION.md
 
 # Node / package managers
 node_modules/

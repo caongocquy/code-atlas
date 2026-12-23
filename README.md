@@ -665,6 +665,10 @@ pnpm add -g @showdar2112/code-atlas
 
 ## Roadmap
 
+The [Notion roadmap](https://app.notion.com/p/3ff02b8c13d081cb82c1cf050bd5f04d)
+tracks project planning and progress. See [docs/NOTION.md](docs/NOTION.md) for
+how contributors and agents use it alongside repository evidence.
+
 Deferred work includes:
 
 - VS Code / GitHub Copilot integration
