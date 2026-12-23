@@ -1,0 +1,55 @@
+name: CA-05 stage-cost full suite (non-release)
+on:
+  push:
+    branches: [diagnostic/ca05-stage-cost-dce08dc]
+    paths: [.github/workflows/ca05-stage-cost-diagnostic.yml]
+permissions:
+  contents: read
+jobs:
+  full-suite:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      CODE_ATLAS_EVAL_OFFLINE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dce08dcc135a2a5ca427ce51ef2fff99f37f5129
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.3'
+      - name: Verify candidate and install locked dependencies
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = dce08dcc135a2a5ca427ce51ef2fff99f37f5129
+          ruby --version
+          corepack enable
+          corepack prepare pnpm@11.22.0 --activate
+          pnpm install --frozen-lockfile
+          node scripts/parser-distribution.mjs prepare --build-missing
+          node scripts/parser-distribution.mjs verify
+          pnpm run build
+          pnpm exec tsc --noEmit
+      - name: Full regression and opt-in sidecar verification
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p .evidence node_modules/.bin
+          chmod +x dist/cli.js
+          ln -sf "$PWD/dist/cli.js" node_modules/.bin/code-atlas
+          export CODE_ATLAS_CLI="$PWD/node_modules/.bin/code-atlas"
+          export PATH="$PWD/node_modules/.bin:$PATH"
+          test -x "$CODE_ATLAS_CLI"
+          "$CODE_ATLAS_CLI" --version
+          node --import tsx/esm --test --test-concurrency=2 test/*.test.ts 2>&1 | tee .evidence/full-test.log
+          node --import tsx/esm eval/retrieval/cli.ts --performance --output-dir=.evidence/performance
+          git diff --exit-code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca05-stage-cost-dce08dc
+          path: .evidence/
+          if-no-files-found: warn
+          include-hidden-files: true
