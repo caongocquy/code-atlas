@@ -10,7 +10,27 @@
     { "name": "tree-sitter-cpp", "version": "0.23.4", "integrity": "sha512-qR5qUDyhZ5jJ6V8/umiBxokRbe89bCGmcq/dk94wI4kN86qfdV8k0GHIUEKaqWgcu42wKal5E97LKpLeVW8sKw==" },
     { "name": "tree-sitter-go", "version": "0.25.0", "integrity": "sha512-APBc/Dq3xz/e35Xpkhb1blu5UgW+2E3RyGWawZSCNcbGwa7jhSQPS8KsUupuzBla8PCo8+lz9W/JDJjmfRa2tw==" },
     { "name": "tree-sitter-java", "version": "0.23.5", "integrity": "sha512-Yju7oQ0Xx7GcUT01mUglPP+bYfvqjNCGdxqigTnew9nLGoII42PNVP3bHrYeMxswiCRM0yubWmN5qk+zsg0zMA==" },
-    { "name": "tree-sitter-javascript", "version": "0.25.0", "integrity": "sha512-1fCbmzAskZkxcZzN41sFZ2br2iqTYP3tKls1b/HKGNPQUVOpsUxpmGxdN/wMqAk3jYZnYBR1dd/y/0avMeU7dw==" },
+    {
+      "name": "tree-sitter-javascript",
+      "version": "0.25.0",
+      "integrity": "sha512-1fCbmzAskZkxcZzN41sFZ2br2iqTYP3tKls1b/HKGNPQUVOpsUxpmGxdN/wMqAk3jYZnYBR1dd/y/0avMeU7dw==",
+      "patch": {
+        "path": "parser-patches/javascript-jsx-reserved.patch",
+        "sha256": "7e692dd903db5373dc79f2db914faac69f45cbfc44c968563fd6cdc481b874f5",
+        "grammarVersion": "0.25.0+codeatlas.jsx-reserved.1",
+        "generator": "tree-sitter-cli@0.25.10 (da6fe9beb4f7f67beb75914ca8e0d48ae48d6406), ABI 15",
+        "before": {
+          "grammar.js": "80b3c803ee463fa769dbaf71537b8b7d432e108c28d7ba16cc0511cce8b110ab",
+          "src/grammar.json": "7d9364b824be9250ba023065784550475d277b9dc9a7d20f9bebe9e471c908c3",
+          "src/parser.c": "67209ca7ef6e1a4f74e29e48b5928455f892fe1821a3960fbcd62f4e972f7384"
+        },
+        "after": {
+          "grammar.js": "42966e6365cf84ceb2bd564bd43f045070ca1415d10bab0cbc1a1b864d6695c7",
+          "src/grammar.json": "4b107b5a264b665d1f1e99c6ab773eec7a8c8a14449c5808d67050d450b4ed2a",
+          "src/parser.c": "78a9dc705222143615f65fb75e80113cb3cc25ed2fd2114e09cc4422724e33c2"
+        }
+      }
+    },
     { "name": "tree-sitter-kotlin", "version": "0.3.8", "integrity": "sha512-A4obq6bjzmYrA+F0JLLoheFPcofFkctNaZSpnDd+GPn1SfVZLY4/GG4C0cYVBTOShuPBGGAOPLM1JWLZQV4m1g==" },
     { "name": "tree-sitter-python", "version": "0.25.0", "integrity": "sha512-eCmJx6zQa35GxaCtQD+wXHOhYqBxEL+bp71W/s3fcDMu06MrtzkVXR437dRrCrbrDbyLuUDJpAgycs7ncngLXw==" },
     { "name": "tree-sitter-rust", "version": "0.24.0", "integrity": "sha512-NWemUDf629Tfc90Y0Z55zuwPCAHkLxWnMf2RznYu4iBkkrQl2o/CHGB7Cr52TyN5F1DAx8FmUnDtCy9iUkXZEQ==" },

@@ -12,7 +12,7 @@ export const javascriptAdapter: LanguageAdapter = {
     runtimeVersion: "0.25.1",
     packageName: "tree-sitter-javascript",
     grammarName: "tree-sitter-javascript",
-    grammarVersion: "0.25.0",
+    grammarVersion: "0.25.0+codeatlas.jsx-reserved.1",
   },
   extractSymbols(root) {
     return extractJavaScriptSymbols(root);
