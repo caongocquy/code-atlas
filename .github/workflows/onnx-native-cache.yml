@@ -1,0 +1,95 @@
+name: Trusted Intel ONNX native cache
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - .github/workflows/onnx-native-cache.yml
+      - .github/workflows/portable-packaging-smoke.yml
+      - scripts/onnx-native-cache.mjs
+      - scripts/build-onnx-cache-payload.sh
+      - scripts/build-onnx-darwin-x64.mjs
+      - scripts/checkout-onnx-source.sh
+      - scripts/onnx-darwin-x64.mjs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  produce:
+    if: github.repository == 'caongocquy/code-atlas' && github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: macos-15-intel
+    timeout-minutes: 180
+    concurrency:
+      group: trusted-master-onnx-native
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+      - name: Compute exact cache recipe key
+        id: recipe
+        run: node scripts/onnx-native-cache.mjs key
+      - name: Restore master-only native cache
+        id: master-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/code-atlas-onnx-cache
+          key: trusted-master-onnx-v1-${{ steps.recipe.outputs.key }}
+      - name: Validate cached payload before use
+        id: validated
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ steps.master-cache.outputs.cache-hit }}" == "true" ]] &&
+              node scripts/onnx-native-cache.mjs restore-cache "$RUNNER_TEMP/code-atlas-onnx-native" "$RUNNER_TEMP/code-atlas-onnx-cache"; then
+            echo "hit=true" >> "$GITHUB_OUTPUT"
+          else
+            rm -rf "$RUNNER_TEMP/code-atlas-onnx-cache"
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Verify ONNX source recovery contract offline
+        shell: bash
+        run: bash scripts/test-checkout-onnx-source.sh
+      - name: Check out exact ONNX Runtime source and submodules
+        if: steps.validated.outputs.hit != 'true'
+        shell: bash
+        env:
+          CODE_ATLAS_ONNX_SOURCE_MIRROR: ${{ vars.CODE_ATLAS_ONNX_SOURCE_MIRROR }}
+        run: |
+          set -euo pipefail
+          bash scripts/checkout-onnx-source.sh .onnx-source f2c39fe2f838cf35ce7da92824f5a5e3ee6e88a7 1.30.0
+          test "$(git -C .onnx-source rev-parse 'HEAD^{tree}')" = '6b84a1b42d42b515460b1d502fe6d30b9b2964f8'
+          git -C .onnx-source diff --quiet HEAD --
+          git -C .onnx-source submodule status --recursive
+      - uses: actions/setup-python@v5
+        if: steps.validated.outputs.hit != 'true'
+        with:
+          python-version: '3.12.10'
+      - name: Build full ONNX Runtime 1.30.0 macOS x64 payload
+        if: steps.validated.outputs.hit != 'true'
+        shell: bash
+        run: bash scripts/build-onnx-cache-payload.sh
+      - name: Stage validated native payload
+        if: steps.validated.outputs.hit != 'true'
+        run: node scripts/onnx-native-cache.mjs stage "$RUNNER_TEMP/code-atlas-onnx-native" "$RUNNER_TEMP/code-atlas-onnx-cache"
+      - name: Save master-only exact native cache
+        if: steps.master-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/code-atlas-onnx-cache
+          key: ${{ steps.master-cache.outputs.cache-primary-key }}
+      - name: Bind artifact to immutable producer run
+        run: node scripts/onnx-native-cache.mjs producer "$RUNNER_TEMP/code-atlas-onnx-native" "$RUNNER_TEMP/code-atlas-onnx-cache"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: onnx-native-v1-${{ steps.recipe.outputs.key }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/code-atlas-onnx-cache/
+          retention-days: 30
+          compression-level: 0
+          if-no-files-found: error
