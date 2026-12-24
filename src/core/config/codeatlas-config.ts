@@ -1,9 +1,12 @@
+export type NextApplicationRoot = { path: string; packageJson: string };
+
 export type CodeAtlasRepositoryConfig = {
   version: 1;
   architecture?: Record<string, unknown>;
   gate?: Record<string, unknown>;
   semantic?: SemanticConfig;
   excludes?: string[];
+  framework?: { next: { applicationRoots: NextApplicationRoot[] } };
 };
 
 export type SemanticProviderConfig =
@@ -90,10 +93,50 @@ function parseSemanticConfig(raw: unknown): SemanticConfig {
   return { enabled: semantic.enabled, provider: parseSemanticProviderConfig(semantic.provider) };
 }
 
+export function parseNextApplicationRoots(raw: unknown): NextApplicationRoot[] {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > 32) throw new Error("Next applicationRoots must contain 1–32 roots.");
+  const canonical = (value: unknown): value is string => typeof value === "string" && value.length <= 512
+    && value.split("/").every(part => part !== "." && part !== ".." && /^[A-Za-z0-9_.-]+$/.test(part));
+  const roots = raw.map(value => {
+    const entry = object(value, "Next application root");
+    if (Object.keys(entry).sort().join(",") !== "packageJson,path" || !canonical(entry.path) || !canonical(entry.packageJson)
+      || !/(?:^|\/)package\.json$/.test(entry.packageJson)) throw new Error("Invalid Next application root mapping.");
+    if (/^(?:app|pages|src\/(?:app|pages))(?:\/|$)/i.test(entry.path)) throw new Error("Next application root overlaps legacy route directory.");
+    const parent = entry.packageJson.slice(0, -"package.json".length);
+    if (parent && entry.path !== parent.slice(0, -1) && !entry.path.startsWith(parent)) throw new Error("Next packageJson must be in the application root or an ancestor.");
+    return {path: entry.path, packageJson: entry.packageJson};
+  });
+  const paths = roots.map(root => root.path.toLowerCase());
+  if (paths.some((name, i) => paths.some((other, j) => i !== j && (name === other || name.startsWith(other + "/"))))) throw new Error("Overlapping Next application roots.");
+  return roots.sort((a,b)=>a.path.localeCompare(b.path));
+}
+
+export function validateNextAppRootMarker(raw: Record<string, unknown>): void {
+  if (Object.keys(raw).join(",") !== "applicationRoots" || !Array.isArray(raw.applicationRoots)) throw new Error("Invalid Next root marker.");
+  const entries = raw.applicationRoots.map(value => object(value, "Next root marker"));
+  parseNextApplicationRoots(entries.map(entry=>({path:entry.path,packageJson:entry.packageJson})));
+  for (const entry of entries) {
+    if (Object.keys(entry).sort().join(",") !== "configPath,moduleMode,packageJson,path,routeDirectory"
+      || (entry.moduleMode !== "commonjs" && entry.moduleMode !== "module")
+      || (entry.routeDirectory !== null && entry.routeDirectory !== entry.path + "/app" && entry.routeDirectory !== entry.path + "/src/app")
+      || (entry.configPath !== null && !["next.config.js","next.config.mjs","next.config.ts"].some(name=>entry.configPath===entry.path+"/"+name))) {
+      throw new Error("Invalid Next root marker.");
+    }
+  }
+}
+
+function parseFrameworkConfig(raw: unknown): CodeAtlasRepositoryConfig["framework"] {
+  const framework = object(raw, "framework");
+  if (Object.keys(framework).join(",") !== "next") throw new Error("Only framework.next is supported.");
+  const next = object(framework.next, "framework.next");
+  if (Object.keys(next).join(",") !== "applicationRoots") throw new Error("Only framework.next.applicationRoots is supported.");
+  return { next: { applicationRoots: parseNextApplicationRoots(next.applicationRoots) } };
+}
+
 export function parseCodeAtlasRepositoryConfig(raw: unknown): CodeAtlasRepositoryConfig {
   const root = object(raw, "codeatlas.config.json");
   for (const key of Object.keys(root)) {
-    if (!["version", "architecture", "gate", "semantic", "excludes"].includes(key)) {
+    if (!["version", "architecture", "gate", "semantic", "excludes", "framework"].includes(key)) {
       throw new Error(`codeatlas.config.json.${key} is not supported.`);
     }
   }
@@ -109,6 +152,7 @@ export function parseCodeAtlasRepositoryConfig(raw: unknown): CodeAtlasRepositor
     ...(root.architecture === undefined ? {} : { architecture: object(root.architecture, "architecture") }),
     ...(root.gate === undefined ? {} : { gate: object(root.gate, "gate") }),
     ...(root.semantic === undefined ? {} : { semantic: parseSemanticConfig(root.semantic) }),
+    ...(root.framework === undefined ? {} : { framework: parseFrameworkConfig(root.framework) }),
     ...(excludes === undefined ? {} : { excludes: excludes.map((pattern) => pattern.trim()) }),
   };
 }

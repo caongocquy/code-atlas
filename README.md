@@ -70,6 +70,29 @@ code-atlas disconnect codex
 code-atlas disconnect --all
 ```
 
+## Optional Next.js application roots
+
+For nested Next.js App Router applications, explicitly map each application root
+and its owning `package.json` in the repository-root `codeatlas.config.json`:
+
+```json
+{
+  "version": 1,
+  "framework": {
+    "next": { "applicationRoots": [{ "path": "website", "packageJson": "package.json" }] }
+  }
+}
+```
+
+Run `code-atlas sync` after changing the mapping. CodeAtlas verifies package and
+filesystem evidence and accepts only supported static Next configuration; it never
+executes project configuration. Mapped roots use `app/`, or `src/app/` when
+`app/` is absent. Unsupported or ambiguous mappings fail closed; this does not
+infer all routes or runtime URLs. Without this option, existing root-only behavior
+is unchanged. Before downgrading to a release that does not support the mapping,
+remove it and rebuild the index with a supporting release; older readers reject
+indexes containing the opt-in marker.
+
 ## Task context compiler
 
 CodeAtlas separates context selection from context delivery. The current stack

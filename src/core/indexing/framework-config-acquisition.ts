@@ -4,6 +4,7 @@ import path from "node:path";
 import { TextDecoder } from "node:util";
 import { parse, parseTree, type Node, type ParseError } from "jsonc-parser";
 import type { FrameworkConfigInput } from "../framework/framework-config.js";
+import { parseMappedLiteralNextConfig } from "../framework/next-application-roots.js";
 import type { FrameworkConfigValue } from "../framework/framework.types.js";
 
 // Match the existing per-record storage ceiling, before allocating a parse tree.
@@ -46,7 +47,7 @@ function parseConfig(bytes: Buffer, kind: FrameworkConfigInput["kind"], relative
   const errors: ParseError[] = [];
   let values: unknown;
   try {
-    if (kind === "package") {
+    if (kind === "package" || kind === "next-app-root-map") {
       // JSON.parse enforces JSON syntax; the tree independently checks decoded key uniqueness.
       values = JSON.parse(source) as unknown;
       const tree = parseTree(source, errors, { disallowComments: true, allowTrailingComma: false });
@@ -106,19 +107,21 @@ function parseLiteralNextConfig(bytes: Buffer): FrameworkConfigInput["objectiveV
 export async function acquireFrameworkConfig(
   repoPath: string, relativePath: string, kind: FrameworkConfigInput["kind"], expectedHash: string,
   reader: ConfigByteReader = file => readConfigBytes(path.join(repoPath, file)),
+  mappedNext?: "commonjs" | "module",
 ): Promise<FrameworkConfigInput> {
   if (relativePath.length + kind.length + expectedHash.length + 2 > 4096 || path.isAbsolute(relativePath)
     || relativePath.includes("\\") || relativePath.split("/").some(part => !part || part === "." || part === "..")) {
     throw new ConfigAcquisitionError("config_invalid_structure", relativePath);
   }
-  const supported = kind === "package" || kind === "tsconfig" || kind === "jsconfig";
+  const supported = kind === "package" || kind === "tsconfig" || kind === "jsconfig" || kind === "next-app-root-map";
   const literalNext = kind === "next" && relativePath === "next.config.mjs";
-  if (!supported && !literalNext) return { relativePath, kind, contentHash: expectedHash, objectiveValues: {}, complete: false };
+  const scopedNext = kind === "next" && mappedNext && /(?:^|\/)next\.config\.(?:js|mjs)$/.test(relativePath);
+  if (!supported && !literalNext && !scopedNext) return { relativePath, kind, contentHash: expectedHash, objectiveValues: {}, complete: false };
   const before = await reader(relativePath);
   if (before.length > MAX_CONFIG_BYTES) throw new ConfigAcquisitionError("config_too_large", relativePath);
   const contentHash = createHash("sha256").update(before).digest("hex");
   if (contentHash !== expectedHash) throw new ConfigAcquisitionError("config_changed", relativePath);
-  const objectiveValues = literalNext ? parseLiteralNextConfig(before) : parseConfig(before, kind, relativePath);
+  const objectiveValues = scopedNext ? parseMappedLiteralNextConfig(new TextDecoder("utf-8", {fatal:true}).decode(before), relativePath.endsWith(".mjs") ? "mjs" : "js", mappedNext) : literalNext ? parseLiteralNextConfig(before) : parseConfig(before, kind, relativePath);
   const after = await reader(relativePath);
   if (after.length > MAX_CONFIG_BYTES) throw new ConfigAcquisitionError("config_too_large", relativePath);
   if (!before.equals(after)) throw new ConfigAcquisitionError("config_changed", relativePath);

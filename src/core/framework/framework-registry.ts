@@ -31,6 +31,10 @@ function diagnostic(evidence: FrameworkEvidence, code: FrameworkDiagnostic["code
 function ownerPaths(value: FrameworkProvenance): Set<string> {
   // A Next manifest proves the route convention but does not own the route.
   // The adapter's explicit manifest dependency handles configuration changes.
+  // Scoped route ownership is the actual source, never the shared manifest/map.
+  if (value.framework === "next" && value.adapterId === "react-next" && value.strategy === "next-scoped-app-route") {
+    return new Set(value.refs.filter(ref=>ref.inputKey===`facts:${ref.relativePath}`).map(ref=>ref.relativePath));
+  }
   const nextRoute = value.framework === "next" && value.adapterId === "react-next" && value.strategy === "next-route-convention";
   return new Set(value.refs.filter((ref) => !(nextRoute && (
     (ref.relativePath === "package.json" && ref.inputKey.startsWith("package:package.json:"))

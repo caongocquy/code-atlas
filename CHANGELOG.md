@@ -4,7 +4,28 @@ All notable changes to CodeAtlas are documented here.
 
 ## [Unreleased]
 
-## [1.7.0] - Unreleased
+## [1.8.0] - Unreleased
+
+### Added
+
+- Opt in to explicit Next.js application roots through `framework.next.applicationRoots` in `codeatlas.config.json`. Scoped App Router routes use verified package, static configuration, and filesystem evidence; the default root-only behavior is unchanged. See the README for supported opt-in configuration and downgrade guidance. (#63)
+
+### Fixed
+
+- Parse reserved JSX property identifiers in JavaScript (for example, `class`), with a pinned Tree-sitter grammar patch and updated parser identity so cached JavaScript evidence refreshes safely. (#61)
+
+### Security
+
+- Update the MCP SDK, Fastify, Zod, Vite, and locked transitive dependencies. The reviewed production audit reduced critical findings from 2 to 0 and high findings from 19 to 1; one high `body-parser` advisory (GHSA-27r3-jxmh-p828), seven moderate and one low findings remained at that audit snapshot. This is a reduction in exposure, not a vulnerability-free claim. (#62)
+
+### Evaluation and maintenance
+
+- Correct retrieval-evaluation stage labels and report paired graph contribution, including judged coverage and noise, without changing retrieval ranking or frozen correctness data. (#59)
+- Add a separate opt-in `pnpm eval:retrieval --performance` report for retrieval latency, estimated context cost, and process high-water RSS; timing data does not alter correctness gates. (#60)
+- Consolidate duplicated CA-02 focused regression workflows while retaining existing test coverage and protected qualification/release gates. (#40)
+- Document the Notion roadmap and agent workflow. (#58)
+
+## [1.7.0] - 2026-12-23
 
 ### MCP
 
