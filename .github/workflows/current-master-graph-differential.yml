@@ -39,6 +39,7 @@ jobs:
         with:
           ref: cfd40ebfc05eefb13629a00f7885146c9191870e
           persist-credentials: false
+          fetch-depth: 2
       - name: Bind diagnostic to exact candidate and current PR
         shell: bash
         env:
