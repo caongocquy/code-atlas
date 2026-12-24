@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import test from "node:test";
@@ -191,4 +193,72 @@ test("manual portable backfill refuses a different parser source contract before
   const refresh = 'git show FETCH_HEAD:scripts/parser-distribution.mjs > scripts/parser-distribution.mjs';
   const check = artifacts.indexOf(guard);
   assert.ok(check >= 0 && check < artifacts.indexOf(refresh));
+});
+
+test("release attachment downloads only the four portable artifacts without merging directories", () => {
+  const attach = artifacts.split(/\r?\n {2}publish:\r?\n/)[1]!;
+  assert.match(attach, /uses: actions\/download-artifact@v4/);
+  assert.match(attach, /pattern: ['"]\{darwin-arm64,darwin-x64,linux-x64,windows-x64\}['"]/);
+  assert.match(attach, /merge-multiple: false/);
+});
+
+test("release attachment uploads exactly eight verified files and rejects invalid inventories", () => {
+  const attach = artifacts.split(/\r?\n {2}publish:\r?\n/)[1]!;
+  const script = attach.split(/\r?\n {8}run: \|\r?\n/)[1]!.replaceAll("\r\n", "\n");
+  // Exercise the actual workflow shell; intercept only the GitHub CLI boundary.
+  const gh = 'gh() { if [[ "$1 $2" == "release view" ]]; then return 0; fi; printf "%s\\n" "$@"; }';
+  // Older macOS runners provide the equivalent Perl shasum, not GNU sha256sum.
+  const checksumTool = 'if ! command -v sha256sum >/dev/null 2>&1; then sha256sum() { shasum -a 256 "$@"; }; fi';
+  const targets = ["darwin-arm64", "darwin-x64", "linux-x64", "windows-x64"];
+  const expected = targets.flatMap((target) => {
+    const name = `code-atlas-${target}.${target.startsWith("windows") ? "zip" : "tar.gz"}`;
+    return [`release-assets/${target}/${name}`, `release-assets/${target}/${name}.sha256`];
+  });
+  const cases = [
+    "flat mixed artifacts", "valid", "extra target", "hidden extra file", "missing archive", "wrong checksum", "wrong name", "hash tool failure",
+  ];
+  for (const scenario of cases) {
+    const cwd = mkdtempSync(path.join(tmpdir(), "atlas-release-assets-"));
+    try {
+      for (let i = 0; i < expected.length; i += 2) {
+        const file = expected[i]!;
+        const body = Buffer.from(file);
+        mkdirSync(path.join(cwd, path.dirname(file)), { recursive: true });
+        writeFileSync(path.join(cwd, file), body);
+        writeFileSync(path.join(cwd, expected[i + 1]!), `${createHash("sha256").update(body).digest("hex")}  ${path.basename(file)}\n`);
+      }
+      const first = path.join(cwd, expected[0]!);
+      const inventory = path.join(cwd, "release-assets");
+      if (scenario === "flat mixed artifacts") {
+        for (const file of expected) renameSync(path.join(cwd, file), path.join(inventory, path.basename(file)));
+        for (const target of targets) rmSync(path.join(inventory, target), { recursive: true });
+        writeFileSync(path.join(inventory, "manifest.json"), "parser manifest");
+        writeFileSync(path.join(inventory, "tree-sitter-runtime.node"), "colliding parser binaries");
+      }
+      if (scenario === "extra target") mkdirSync(path.join(inventory, "parser-prebuild"));
+      if (scenario === "hidden extra file") writeFileSync(path.join(path.dirname(first), ".unexpected"), "extra");
+      if (scenario === "missing archive") rmSync(first);
+      if (scenario === "wrong checksum") writeFileSync(first, "corrupted");
+      if (scenario === "wrong name") renameSync(first, `${first}.wrong`);
+      if (scenario === "hash tool failure") {
+        for (const file of expected.filter((file) => file.endsWith(".sha256"))) writeFileSync(path.join(cwd, file), "");
+      }
+      const hashFailure = scenario === "hash tool failure" ? "sha256sum() { return 1; }\n" : "";
+      const result = spawnSync("bash", ["-c", gh + "\n" + checksumTool + "\n" + hashFailure + script], {
+        cwd, encoding: "utf8", timeout: 10_000, env: { ...process.env, TAG: "v1.8.0", GH_REPO: "fixture/repo" },
+      });
+      assert.ifError(result.error);
+      if (scenario === "valid") {
+        assert.equal(result.status, 0, result.stderr);
+        assert.deepEqual(result.stdout.trim().split(/\r?\n/), [
+          "release", "upload", "v1.8.0", ...expected, "--repo", "fixture/repo", "--clobber",
+        ]);
+      } else {
+        assert.notEqual(result.status, 0, `${scenario} should fail before upload`);
+        assert.doesNotMatch(result.stdout, /^upload$/m, scenario);
+      }
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  }
 });
