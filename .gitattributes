@@ -14,3 +14,6 @@ eval/context/corpus/synthetic/** -text
 eval/context/baselines/** -text
 artifacts/retrieval-eval-baseline.json -text
 artifacts/retrieval-eval-baseline.md -text
+
+# Parser source patches are byte-addressed; preserve unified diff context.
+scripts/parser-patches/*.patch -text whitespace=-blank-at-eol

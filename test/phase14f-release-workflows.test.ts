@@ -185,3 +185,10 @@ test("release workflow requires npm first and safely handles duplicate releases"
   assert.match(release, /for attempt in \{1\.\.60\}/);
   assert.match(release, /sleep 10/);
 });
+
+test("manual portable backfill refuses a different parser source contract before refreshing tooling", () => {
+  const guard = '"$(git rev-parse HEAD:scripts/parser-sources.json)" != "$(git rev-parse FETCH_HEAD:scripts/parser-sources.json)"';
+  const refresh = 'git show FETCH_HEAD:scripts/parser-distribution.mjs > scripts/parser-distribution.mjs';
+  const check = artifacts.indexOf(guard);
+  assert.ok(check >= 0 && check < artifacts.indexOf(refresh));
+});

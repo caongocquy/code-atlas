@@ -18,7 +18,7 @@ const runtimeVersion = "0.25.1";
 export const LANGUAGE_CONFIGS: readonly LanguageConfig[] = [
   { language: "typescript", extensions: [".ts"], grammar: TypeScript.typescript, metadata: { runtimeName: "tree-sitter", runtimeVersion, packageName: "tree-sitter-typescript", grammarName: "tree-sitter-typescript", grammarVersion: "0.23.2" } },
   { language: "tsx", extensions: [".tsx"], grammar: TypeScript.tsx, metadata: { runtimeName: "tree-sitter", runtimeVersion, packageName: "tree-sitter-typescript", grammarName: "tree-sitter-typescript", grammarVersion: "0.23.2" } },
-  { language: "javascript", extensions: [".js", ".jsx"], grammar: JavaScript, metadata: { runtimeName: "tree-sitter", runtimeVersion, packageName: "tree-sitter-javascript", grammarName: "tree-sitter-javascript", grammarVersion: "0.25.0" } },
+  { language: "javascript", extensions: [".js", ".jsx"], grammar: JavaScript, metadata: { runtimeName: "tree-sitter", runtimeVersion, packageName: "tree-sitter-javascript", grammarName: "tree-sitter-javascript", grammarVersion: "0.25.0+codeatlas.jsx-reserved.1" } },
   { language: "python", extensions: [".py"], grammar: Python, metadata: { runtimeName: "tree-sitter", runtimeVersion, packageName: "tree-sitter-python", grammarName: "tree-sitter-python", grammarVersion: "0.25.0" } },
   { language: "java", extensions: [".java"], grammar: Java, metadata: { runtimeName: "tree-sitter", runtimeVersion, packageName: "tree-sitter-java", grammarName: "tree-sitter-java", grammarVersion: "0.23.5" } },
   { language: "kotlin", extensions: [".kt", ".kts"], grammar: Kotlin, metadata: { runtimeName: "tree-sitter", runtimeVersion, packageName: "tree-sitter-kotlin", grammarName: "tree-sitter-kotlin", grammarVersion: "0.3.8" } },

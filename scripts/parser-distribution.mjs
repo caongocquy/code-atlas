@@ -15,7 +15,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const VENDOR = path.join(ROOT, 'vendor', 'parsers');
 const SOURCES = JSON.parse(await readFile(new URL('./parser-sources.json', import.meta.url), 'utf8'));
 const REQUIRED_TARGETS = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'win32-x64'];
-const NATIVE_PACKAGES = ['tree-sitter-kotlin', '@driftlog/tree-sitter-dart'];
+const NATIVE_PACKAGES = ['tree-sitter-kotlin', '@driftlog/tree-sitter-dart', 'tree-sitter-javascript'];
 const NODE_GYP_VERSION = '12.3.0';
 const NODE_ADDON_API_VERSION = '7.1.1';
 const RUNTIME_NODE_ADDON_API_VERSION = '8.9.2';
@@ -154,12 +154,40 @@ function machineFor(bytes, target) {
   return format;
 }
 
+function artifactName(name) {
+  if (name === '@driftlog/tree-sitter-dart') return 'tree-sitter-dart.node';
+  if (name === SOURCES.runtime.name) return 'tree-sitter-runtime.node';
+  return `${name}.node`;
+}
+
+async function verifySourceFiles(directory, expected) {
+  for (const [file, sha256] of Object.entries(expected)) {
+    safeRelative(file);
+    if (digest(await readFile(path.join(directory, file))) !== sha256) fail(`Parser source patch hash mismatch: ${file}`);
+  }
+}
+
+async function applySourcePatch(pkg, directory) {
+  if (!pkg.patch) return;
+  const patch = pkg.patch;
+  safeRelative(patch.path);
+  const bytes = await readFile(path.join(ROOT, 'scripts', patch.path));
+  if (digest(bytes) !== patch.sha256) fail(`Parser source patch digest mismatch: ${pkg.name}`);
+  await verifySourceFiles(directory, patch.before);
+  run('git', ['-c', 'core.autocrlf=false', 'apply', '--no-index', '--whitespace=nowarn', '-'], { cwd: directory, input: bytes });
+  await verifySourceFiles(directory, patch.after);
+  // Do not ship upstream binaries or WASM generated from the unpatched grammar.
+  await rm(path.join(directory, 'prebuilds'), { recursive: true, force: true });
+  await rm(path.join(directory, `${pkg.name}.wasm`), { force: true });
+}
+
 async function materializePackage(pkg, stageRoot, build = false) {
   const archive = path.join(stageRoot, `${slug(pkg.name)}-${pkg.version}.tgz`);
   const { sourceSha256 } = await download(pkg, archive);
   const originalRoot = await unpack(archive, path.join(stageRoot, 'extract', slug(pkg.name)));
   const originalManifest = JSON.parse(await readFile(path.join(originalRoot, 'package.json'), 'utf8'));
   if (originalManifest.name !== pkg.name || originalManifest.version !== pkg.version) fail(`Archive metadata mismatch for ${pkg.name}`);
+  await applySourcePatch(pkg, originalRoot);
   const destination = path.join(VENDOR, pkg.name);
   await rm(destination, { recursive: true, force: true });
   await mkdir(path.dirname(destination), { recursive: true });
@@ -168,7 +196,7 @@ async function materializePackage(pkg, stageRoot, build = false) {
 
   const runtimeManifest = {
     name: pkg.name,
-    version: pkg.version,
+    version: pkg.patch?.grammarVersion ?? pkg.version,
     ...(originalManifest.description ? { description: originalManifest.description } : {}),
     ...(originalManifest.license ? { license: originalManifest.license } : {}),
     ...(originalManifest.main ? { main: originalManifest.main } : {}),
@@ -182,6 +210,7 @@ async function materializePackage(pkg, stageRoot, build = false) {
     version: pkg.version,
     integrity: pkg.integrity,
     sourceSha256,
+    ...(pkg.patch ? { patchSha256: pkg.patch.sha256 } : {}),
     sourceManifest: originalManifest,
     files: {},
     prebuilds: {},
@@ -300,16 +329,17 @@ async function compileNative(pkg, sourceDirectory, sourceSha256) {
   machineFor(binaryBytes, tuple);
   const artifactDirectory = path.join(ROOT, '.parser-build', tuple);
   await mkdir(artifactDirectory, { recursive: true });
-  const artifactName = pkg.name === 'tree-sitter-kotlin' ? 'tree-sitter-kotlin.node' : pkg.name === '@driftlog/tree-sitter-dart' ? 'tree-sitter-dart.node' : 'tree-sitter-runtime.node';
+  const file = artifactName(pkg.name);
   const artifactBytes = binaryBytes;
-  await writeFile(path.join(artifactDirectory, artifactName), artifactBytes);
+  await writeFile(path.join(artifactDirectory, file), artifactBytes);
   const manifestPath = path.join(artifactDirectory, 'manifest.json');
   const existing = existsSync(manifestPath) ? JSON.parse(await readFile(manifestPath, 'utf8')) : { packages: {} };
-  existing.packages[artifactName] = {
+  existing.packages[file] = {
     name: pkg.name,
     version: pkg.version,
     integrity: pkg.integrity,
     sourceSha256,
+    ...(pkg.patch ? { patchSha256: pkg.patch.sha256 } : {}),
     sha256: digest(artifactBytes),
     addonApiVersion,
     ...(toolchain ? { toolchain } : {}),
@@ -337,7 +367,7 @@ async function artifactFiles(inputDirectory, tuple) {
   const expectedNames = tuple === RUNTIME_REBUILT_TARGET ? [...NATIVE_PACKAGES, SOURCES.runtime.name] : NATIVE_PACKAGES;
   const expected = Object.fromEntries(expectedNames.map((name) => {
     const source = packageList().find((pkg) => pkg.name === name);
-    const file = name === 'tree-sitter-kotlin' ? 'tree-sitter-kotlin.node' : name === '@driftlog/tree-sitter-dart' ? 'tree-sitter-dart.node' : 'tree-sitter-runtime.node';
+    const file = artifactName(name);
     return [file, source];
   }));
   if (Object.keys(manifest.packages).sort().join(',') !== Object.keys(expected).sort().join(',')) fail(`Artifact for ${tuple} must contain exactly the expected native prebuilds`);
@@ -346,6 +376,7 @@ async function artifactFiles(inputDirectory, tuple) {
     const metadata = manifest.packages[file];
     const expectedAddonApiVersion = source.name === SOURCES.runtime.name ? RUNTIME_NODE_ADDON_API_VERSION : NODE_ADDON_API_VERSION;
     if (metadata.name !== source.name || metadata.version !== source.version || metadata.integrity !== source.integrity || metadata.addonApiVersion !== expectedAddonApiVersion || !/^[a-f0-9]{64}$/.test(metadata.sourceSha256)) fail(`Artifact source provenance or build dependency mismatch: ${tuple}/${file}`);
+    if (metadata.patchSha256 !== source.patch?.sha256) fail(`Artifact patch provenance mismatch: ${tuple}/${file}`);
     if (source.name === SOURCES.runtime.name) {
       const toolchain = metadata.toolchain;
       if (toolchain?.cc !== RUNTIME_LINUX_COMPILERS.cc || !/^11\./.test(toolchain.ccVersion ?? '') || toolchain?.cxx !== RUNTIME_LINUX_COMPILERS.cxx || !/^11\./.test(toolchain.cxxVersion ?? '') || toolchain?.baseline !== RUNTIME_LINUX_COMPILERS.baseline) fail(`Linux runtime compiler metadata mismatch: ${tuple}/${file}`);
@@ -353,7 +384,7 @@ async function artifactFiles(inputDirectory, tuple) {
     const bytes = await readFile(path.join(directory, file));
     if (digest(bytes) !== metadata.sha256) fail(`Artifact checksum mismatch: ${tuple}/${file}`);
     machineFor(bytes, tuple);
-    result[file] = { bytes, sourceSha256: metadata.sourceSha256, addonApiVersion: metadata.addonApiVersion, ...(metadata.toolchain ? { toolchain: metadata.toolchain } : {}) };
+    result[file] = { bytes, sourceSha256: metadata.sourceSha256, addonApiVersion: metadata.addonApiVersion, ...(metadata.patchSha256 ? { patchSha256: metadata.patchSha256 } : {}), ...(metadata.toolchain ? { toolchain: metadata.toolchain } : {}) };
   }
   const actualEntries = (await readdir(directory)).sort();
   if (actualEntries.join(',') !== ['manifest.json', ...Object.keys(expected)].sort().join(',')) fail(`Unexpected files in artifact for ${tuple}`);
@@ -407,11 +438,12 @@ async function prepare({ buildMissing = false, prebuildInput }) {
     if (prebuildInput) {
       for (const record of records.filter(({ name }) => NATIVE_PACKAGES.includes(name) || name === SOURCES.runtime.name)) {
         const directory = path.join(VENDOR, record.name);
-        const file = record.name === 'tree-sitter-kotlin' ? 'tree-sitter-kotlin.node' : record.name === '@driftlog/tree-sitter-dart' ? 'tree-sitter-dart.node' : 'tree-sitter-runtime.node';
+        const file = artifactName(record.name);
         const targets = record.name === SOURCES.runtime.name ? [RUNTIME_REBUILT_TARGET] : REQUIRED_TARGETS;
         for (const target of targets) {
           const artifact = nativeArtifacts.get(target)[file];
           if (artifact.sourceSha256 !== record.sourceSha256) fail(`Artifact source hash mismatch: ${target}/${file}`);
+          if (artifact.patchSha256 !== record.patchSha256) fail(`Artifact patch provenance mismatch: ${target}/${file}`);
           if (record.name === SOURCES.runtime.name) await rm(path.join(directory, 'prebuilds', target), { recursive: true, force: true });
           const relative = `prebuilds/${target}/napi.node`;
           await mkdir(path.dirname(path.join(directory, relative)), { recursive: true });
@@ -470,6 +502,16 @@ async function verify(allTargets) {
     if (!record || record.version !== source.version || record.integrity !== source.integrity || !/^[a-f0-9]{64}$/.test(record.sourceSha256)) fail(`Pinned provenance mismatch for ${source.name}`);
     if (typeof record.sourceManifest?.license !== 'string') fail(`Missing original license metadata for ${source.name}`);
     const directory = path.join(VENDOR, source.name);
+    if (record.patchSha256 !== source.patch?.sha256) fail(`Parser patch provenance mismatch: ${source.name}`);
+    if (source.patch) {
+      await verifySourceFiles(directory, source.patch.after);
+      if (existsSync(path.join(directory, `${source.name}.wasm`))) fail(`Unpatched WASM is not allowed for ${source.name}`);
+      for (const [target, entries] of Object.entries(record.prebuilds ?? {})) {
+        if (entries.length !== 1 || entries[0].file !== `prebuilds/${target}/napi.node`) fail(`Patched parser must use only generated N-API prebuilds: ${source.name} (${target})`);
+      }
+      const metadata = JSON.parse(await readFile(path.join(directory, 'package.json'), 'utf8'));
+      if (metadata.version !== source.patch.grammarVersion) fail(`Patched parser identity mismatch: ${source.name}`);
+    }
     const observed = {};
     const nativeFiles = [];
     async function visit(current) {
@@ -486,6 +528,11 @@ async function verify(allTargets) {
       }
     }
     await visit(directory);
+    if (source.patch) {
+      const declaredNativeFiles = Object.values(record.prebuilds ?? {}).flatMap((entries) => entries.map(({ file }) => file)).sort();
+      const observedNativeFiles = Object.keys(observed).filter((file) => file.endsWith('.node')).sort();
+      if (JSON.stringify(declaredNativeFiles) !== JSON.stringify(observedNativeFiles)) fail(`Patched parser has unexpected prebuilds: ${source.name}`);
+    }
     if (JSON.stringify(Object.entries(observed).sort()) !== JSON.stringify(Object.entries(record.files).sort())) fail(`File inventory/checksum mismatch for ${source.name}`);
     const licenseFiles = Object.fromEntries(Object.entries(observed).filter(([file]) => /^(license|copying)(\.(md|txt|rst))?$/i.test(file)));
     if (Object.keys(licenseFiles).length === 0 || JSON.stringify(Object.entries(licenseFiles).sort()) !== JSON.stringify(Object.entries(record.licenseFiles ?? {}).sort())) fail(`Missing or invalid license file record for ${source.name}`);

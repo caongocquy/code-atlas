@@ -107,6 +107,11 @@ jobs:
         run: |
           set -euo pipefail
           git fetch origin "$WORKFLOW_SHA" --depth=1
+          # The tag's parser contract is immutable, even when refreshing packaging tools.
+          if [[ "$(git rev-parse HEAD:scripts/parser-sources.json)" != "$(git rev-parse FETCH_HEAD:scripts/parser-sources.json)" ]]; then
+            echo "Parser source contract differs from the tag; use matching historical tooling." >&2
+            exit 1
+          fi
           mkdir -p scripts
           git show FETCH_HEAD:scripts/parser-distribution.mjs > scripts/parser-distribution.mjs
           git show FETCH_HEAD:scripts/parser-sources.json > scripts/parser-sources.json
