@@ -1,5 +1,5 @@
 # Branch-local, nonpublishing experiment. Do not merge this workflow into master.
-name: CA-07 PR62 exact product diagnostic (non-release)
+name: CA-07 PR62 combined exact product diagnostic (non-release)
 
 on:
   workflow_dispatch:
@@ -22,21 +22,21 @@ jobs:
       run:
         shell: bash
     env:
-      BASE: fc7f2f1cd9dc740ba0452d04eff52c69db09ed2b
-      CANDIDATE: a602e25200d3f6368fadad984c58dd7ded58ca79
-      TARBALL_SHA: d6034a0cf1688e5433bfa9ebc9bda9b3cc845aaa2d5927c0ff5b8c3957214f39
-      PARSER_MANIFEST_SHA: 8a3271e4fea9d0006c873b7109ff4c54484837f295c4fa0fb4ee0ad437004ab9
+      BASE: 0505404f7588c2f30856104ce9bbc81711bb41e6
+      CANDIDATE: 10f1b92e62efbddde719775e30bc9fa191781572
+      TARBALL_SHA: 5ba3e22b1420f5b594120310c735a9e3d54e9f59903c9eeb7e630886b10f7d71
+      PARSER_MANIFEST_SHA: c93b0d98a26654d9cee16159415c1727f35c7c3ef0fc3c1e747c5ba58fe8d6ce
       CODE_ATLAS_EVAL_OFFLINE: '1'
     steps:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
-          ref: fc7f2f1cd9dc740ba0452d04eff52c69db09ed2b
+          ref: 0505404f7588c2f30856104ce9bbc81711bb41e6
           path: baseline
           fetch-depth: 1
       - uses: actions/checkout@v4
         with:
-          ref: a602e25200d3f6368fadad984c58dd7ded58ca79
+          ref: 10f1b92e62efbddde719775e30bc9fa191781572
           path: candidate
           fetch-depth: 2
       - uses: actions/setup-node@v4
@@ -45,7 +45,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: code-atlas-parser-consumer-package
-          run-id: 51485225291
+          run-id: 51398524000
           github-token: ${{ github.token }}
           path: package-artifact
       - name: Verify exact revisions, approved dependency delta, and shared parser contract
@@ -53,7 +53,7 @@ jobs:
           set -euo pipefail
           test "$(git -C baseline rev-parse HEAD)" = "$BASE"
           test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE"
-          test "$(git -C candidate rev-parse HEAD^)" = "$BASE"
+          test "$(git -C candidate rev-parse HEAD^2)" = "$BASE"
           test "$(git -C candidate diff --name-only "$BASE" HEAD)" = "$(printf 'package.json\npnpm-lock.yaml')"
           git -C candidate diff --exit-code "$BASE" HEAD -- scripts/parser-sources.json scripts/parser-distribution.mjs scripts/run-ca01-suite.mjs scripts/compare-ca01-tests.mjs scripts/ca01-test-reporter.mjs test/
           node --input-type=module -e '
@@ -67,8 +67,8 @@ jobs:
             };
             for (const [f,h] of Object.entries(expected)) if(createHash("sha256").update(fs.readFileSync(f)).digest("hex")!==h) throw new Error("Hash mismatch "+f);
             fs.mkdirSync("evidence",{recursive:true});
-            fs.writeFileSync("evidence/inputs.json",JSON.stringify({base:process.env.BASE,candidate:process.env.CANDIDATE,node:process.version,platform:process.platform,arch:process.arch,artifactRun:51485225291,artifactId:17727373943,hashes:expected},null,2));'
-      - name: Restore identical verified parser payload from exact candidate artifact
+            fs.writeFileSync("evidence/inputs.json",JSON.stringify({base:process.env.BASE,candidate:process.env.CANDIDATE,node:process.version,platform:process.platform,arch:process.arch,artifactRun:51398524000,artifactId:17692127361,hashes:expected},null,2));'
+      - name: Restore identical verified patched parser payload from merged CA-03 tree artifact
         run: |
           set -euo pipefail
           for dir in baseline candidate; do
@@ -117,7 +117,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ca07-exact-${{ matrix.os }}-node-${{ matrix.node }}
+          name: ca07-combined-exact-${{ matrix.os }}-node-${{ matrix.node }}
           path: evidence/
           include-hidden-files: true
           if-no-files-found: error
