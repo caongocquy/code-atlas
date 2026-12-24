@@ -1,115 +1,329 @@
-name: Current-master full-suite differential (non-release)
+name: v1.8.0 pinned Intel portable diagnostic (nonpublishing)
 
 on:
-  pull_request:
-    paths:
-      - 'src/core/graph/**'
-      - 'src/storage/atlas/atlas.store.ts'
-      - 'test/phase0-incremental.test.ts'
-      - '.github/workflows/current-master-graph-differential.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  full-suite-differential:
-    name: Master vs candidate / ${{ matrix.os }} / Node ${{ matrix.node }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
+  portable-diagnostic:
+    if: github.repository == 'caongocquy/code-atlas' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/diagnostic/v180-intel-portable-evidence'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-2022]
-        node: ['22.23.3', '24.21.0']
-    defaults:
-      run:
-        shell: bash
+        include:
+          - runner: macos-15-intel
+            platform: darwin
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      PORTABLE_NODE_VERSION: "24.24.0"
     steps:
-      - name: Preserve committed fixture bytes before checkout
+      - name: Preserve immutable baseline bytes in both checkouts
         shell: bash
         run: git config --global core.autocrlf false
-      - name: Checkout candidate
+      - name: Checkout diagnostic recipe only
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          path: candidate
-          fetch-depth: 1
-      - name: Checkout exact PR base commit
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Preserve diagnostic recipe outside candidate checkout
+        shell: bash
+        run: cp scripts/diagnostic-v180-portable-inputs.py "$RUNNER_TEMP/diagnostic-v180-portable-inputs.py"
+      - name: Checkout exact product candidate
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.base.sha || 'e7b5eddc9d65be2e7ababf8454b98b465ea2ab9f' }}
-          path: comparison-master
-          fetch-depth: 1
-      - name: Verify comparison identities
+          ref: b9ec10c55e3967447235fe2193dd937be983b889
+          persist-credentials: false
+      - name: Verify exact candidate and unchanged native build contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = b9ec10c55e3967447235fe2193dd937be983b889
+          test "$(git rev-parse 'HEAD^{tree}')" = 8f18521192dfed77c6d779a34bb7d4fab7864157
+          echo 'Candidate b9ec10c, comparison master ae211d1; historical portable comparison base 8f3c2d7' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.PORTABLE_NODE_VERSION }}
+      - name: Verify pinned build contract file digests
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'; import crypto from 'node:crypto'; import assert from 'node:assert/strict';
+          for (const [path, digest] of [["package.json", "e45007a0aad8c9dccb997707604ad7af9321e29f1e68252a8609f723414c93c1"], ["pnpm-lock.yaml", "3774997605b69327cf5caf698c485cad2db656d9feb3bc7320265ef14baa7b97"], ["scripts/build-onnx-darwin-x64.mjs", "0abfa4f17de97baa7d18ef3c3c598c77997dc794bbdbe5eeff9a4b687b6f1d47"], ["scripts/onnx-darwin-x64.mjs", "a0ea0f94cfc88e799a2485bf86e13f8c43503dff62b14ed38b7a0807f84688dc"], ["scripts/checkout-onnx-source.sh", "1d202eaeab739abe6dc412d8505addfe53d123e378a4b854a64506d2658b7e77"], [".github/workflows/portable-packaging-smoke.yml", "8cf6f37ada11500e8a6db004559ceec59eb9f553edee2a50e8669d9af97c04b8"]]) {
+            assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path)).digest('hex'), digest, path);
+          }
+          NODE
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Verify native payload source recovery contract offline
+        if: matrix.platform == 'darwin' && matrix.arch == 'x64'
+        shell: bash
+        run: bash scripts/test-checkout-onnx-source.sh
+      - name: Verify exact prior Intel build environment and recover reviewed payload
+        if: matrix.platform == 'darwin' && matrix.arch == 'x64'
+        shell: bash
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || 'e7b5eddc9d65be2e7ababf8454b98b465ea2ab9f' }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          test "$(git -C comparison-master rev-parse HEAD)" = "$BASE_SHA"
-          test "$(git -C candidate rev-parse HEAD)" = "$HEAD_SHA"
-          printf 'baseline=%s\ncandidate=%s\n' "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_STEP_SUMMARY"
-      - name: Set up pinned native builder Node
-        uses: actions/setup-node@v4
+          set -euo pipefail
+          test "$ImageOS" = macos15
+          test "$ImageVersion" = 20261215.0925.1
+          test "$(uname -m)" = x86_64
+          test "$(sw_vers -productVersion)" = 15.8.3
+          test "$(node -p 'process.arch + ":" + process.version')" = x64:v24.24.0
+          test "$(python --version)" = 'Python 3.12.10'
+          test "$(xcode-select -p)" = /Applications/Xcode_16.4.app/Contents/Developer
+          test "$(xcrun --sdk macosx --show-sdk-version)" = 15.5
+          clang --version | grep -F 'Apple clang version 17.0.0'
+          clang -dM -E -x c /dev/null | grep -Fx '#define __apple_build_version__ 17000013'
+          python "$RUNNER_TEMP/diagnostic-v180-portable-inputs.py" onnx "$RUNNER_TEMP/code-atlas-onnx-native"
+          node --input-type=module -e 'import {validateDarwinX64OnnxPayload} from "./scripts/onnx-darwin-x64.mjs"; console.log(validateDarwinX64OnnxPayload(process.argv[1]));' "$RUNNER_TEMP/code-atlas-onnx-native"
+      - name: Recover exact qualified candidate parser package
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python "$RUNNER_TEMP/diagnostic-v180-portable-inputs.py" parser .parser-package
+      - name: Restore and verify universal parser payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          package=$(find .parser-package -type f -name '*.tgz' -print)
+          test -n "$package"
+          test "$(printf '%s\n' "$package" | wc -l | tr -d '[:space:]')" -eq 1
+          mkdir -p tmp/parser-package vendor
+          tar -xzf "$package" -C tmp/parser-package package/vendor/parsers
+          cp -R tmp/parser-package/package/vendor/parsers vendor/parsers
+          rm -rf tmp/parser-package
+          node scripts/parser-distribution.mjs verify --all-targets
+      - name: Build candidate and run packaging regressions
+        shell: bash
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.22.0 --activate
+          # TS 7 locates its bundled lib files relative to the native executable.
+          # Avoid a content-store executable path on Windows; keep locked package bytes.
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            pnpm config set --location=global packageImportMethod copy
+            test "$(pnpm config get packageImportMethod)" = "copy"
+          fi
+          pnpm install --frozen-lockfile
+          pnpm build
+          node --import tsx/esm --input-type=module -e 'for (const entry of ["./src/core/graph/parsers/native-runtime.ts", "./dist/core/graph/parsers/native-runtime.js"]) { const parsers = await import(entry); if (!parsers.ParserRuntime || !parsers.TypeScript || !parsers.Dart) throw new Error(`Parser runtime did not resolve from ${entry}`); }'
+          mkdir -p node_modules/.bin
+          chmod +x dist/cli.js
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            printf '@echo off\r\nnode "%%~dp0..\\..\\dist\\cli.js" %%*\r\n' > node_modules/.bin/code-atlas.cmd
+            export CODE_ATLAS_CLI="$(node -p 'require("node:path").resolve("node_modules/.bin/code-atlas.cmd")')"
+          else
+            ln -sf "$PWD/dist/cli.js" node_modules/.bin/code-atlas
+            export CODE_ATLAS_CLI="$(node -p 'require("node:path").resolve("node_modules/.bin/code-atlas")')"
+          fi
+          export PATH="$PWD/node_modules/.bin:$PATH"
+          node --import tsx/esm --test test/release-bundle-pruning.test.ts test/release-swift-runtime.test.ts test/onnx-darwin-x64-packaging.test.ts test/release-archive-integrity.test.ts test/release-regression-comparison.test.ts test/cli-startup.test.ts test/cli-presentation.test.ts test/cli-ux-cleanup.test.ts test/integration-picker.test.ts test/phase12-cli-regression.test.ts test/phase14b-parser-packaging.test.ts test/semantic-lifecycle.test.ts test/phase16b-scip-indexer.test.ts test/react-lazy-route-framework.test.ts test/phase15e-upgrade-check.test.ts test/phase15e-upgrade-install.test.ts test/upgrade-platforms.test.ts
+      - name: Check out immutable release base for equivalent full-suite comparison
+        uses: actions/checkout@v4
         with:
-          node-version: '22.23.3'
-      - run: corepack enable
-      - name: Install and prepare pinned parser dependencies in both revisions
+          ref: 8f3c2d7671b4d9a9deaa70c83c80c4fccb94689f
+          path: .release-base
+          persist-credentials: false
+      - name: Run full release-base suite and build its unpruned artifact
+        shell: bash
+        env:
+          RELEASE_PLATFORM: ${{ matrix.platform }}
+          RELEASE_ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p .evidence
+          cd .release-base
+          pnpm install --frozen-lockfile
+          pnpm build
+          mkdir -p node_modules/.bin
+          chmod +x dist/cli.js
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            printf '@echo off\r\nnode "%%~dp0..\\..\\dist\\cli.js" %%*\r\n' > node_modules/.bin/code-atlas.cmd
+            export CODE_ATLAS_CLI="$(node -p 'require("node:path").resolve("node_modules/.bin/code-atlas.cmd")')"
+          else
+            ln -sf "$PWD/dist/cli.js" node_modules/.bin/code-atlas
+            export CODE_ATLAS_CLI="$(node -p 'require("node:path").resolve("node_modules/.bin/code-atlas")')"
+          fi
+          export PATH="$PWD/node_modules/.bin:$PATH"
+          if node --import tsx/esm --test --test-concurrency=2 --test-reporter=tap test/*.test.ts > ../.evidence/baseline-tests.log 2>&1; then
+            echo 0 > ../.evidence/baseline-tests.exit
+          else
+            echo "$?" > ../.evidence/baseline-tests.exit
+          fi
+          version=$(node -p "require('./package.json').version")
+          node scripts/package-release-bundle.mjs --tool code-atlas --bin-name code-atlas --package-name @showdar2112/code-atlas --package-dir . --entry dist/cli.js --version "$version"
+          node ../scripts/verify-release-archive.mjs snapshot .release/bundle ../.evidence/baseline-integrity.json
+      - name: Archive unpruned base (Unix)
+        if: runner.os != 'Windows'
+        run: tar -C .release-base/.release/bundle -czf .evidence/baseline.tar.gz .
+      - name: Archive unpruned base (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path '.release-base/.release/bundle/*' -DestinationPath .evidence/baseline.zip -CompressionLevel Optimal
+      - name: Record equivalent base sizes and reclaim generated baseline files
+        shell: bash
+        run: |
+          node --input-type=module -e 'import fs from "node:fs"; const data=JSON.parse(fs.readFileSync(".evidence/baseline-integrity.json")); const archive=fs.readdirSync(".evidence").find(name=>/^baseline\.(tar\.gz|zip)$/.test(name)); fs.writeFileSync(".evidence/baseline-metrics.json",JSON.stringify({node:process.version,platform:process.platform,arch:process.arch,archiveFormat:archive.endsWith("zip")?"zip":"tar.gz",archiveBytes:fs.statSync(".evidence/"+archive).size,installedLogicalBytes:data.logicalBytes,installedAllocatedBytes:data.allocatedBytes},null,2)); fs.rmSync(".evidence/"+archive); fs.rmSync(".release-base",{recursive:true,force:true});'
+      - name: Run full candidate suite and compare failure assertions
+        shell: bash
+        run: |
+          mkdir -p node_modules/.bin
+          chmod +x dist/cli.js
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            printf '@echo off\r\nnode "%%~dp0..\\..\\dist\\cli.js" %%*\r\n' > node_modules/.bin/code-atlas.cmd
+            export CODE_ATLAS_CLI="$(node -p 'require("node:path").resolve("node_modules/.bin/code-atlas.cmd")')"
+          else
+            ln -sf "$PWD/dist/cli.js" node_modules/.bin/code-atlas
+            export CODE_ATLAS_CLI="$(node -p 'require("node:path").resolve("node_modules/.bin/code-atlas")')"
+          fi
+          export PATH="$PWD/node_modules/.bin:$PATH"
+          if node --import tsx/esm --test --test-concurrency=2 --test-reporter=tap test/*.test.ts > .evidence/candidate-tests.log 2>&1; then
+            echo 0 > .evidence/candidate-tests.exit
+          else
+            echo "$?" > .evidence/candidate-tests.exit
+          fi
+          if node scripts/compare-release-tests.mjs --normalize-root "$GITHUB_WORKSPACE/.release-base" --normalize-root "$GITHUB_WORKSPACE" .evidence/baseline-tests.log .evidence/candidate-tests.log .evidence/regression-comparison.json; then
+            echo 0 > .evidence/regression-comparison.exit
+          else
+            echo "$?" > .evidence/regression-comparison.exit
+          fi
+      - name: Select validated ONNX payload for macOS x64 packaging
+        if: matrix.platform == 'darwin' && matrix.arch == 'x64'
+        shell: bash
+        run: echo "CODE_ATLAS_ONNX_NATIVE_DIR=$RUNNER_TEMP/code-atlas-onnx-native" >> "$GITHUB_ENV"
+      - name: Build clean portable artifact
+        shell: bash
+        env:
+          RELEASE_PLATFORM: ${{ matrix.platform }}
+          RELEASE_ARCH: ${{ matrix.arch }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          node scripts/package-release-bundle.mjs --tool code-atlas --bin-name code-atlas --package-name @showdar2112/code-atlas --package-dir . --entry dist/cli.js --version "$version"
+      - name: Verify bundled Node.js version
+        shell: bash
+        run: |
+          node -e '
+            const assert = require("node:assert/strict");
+            const { execFileSync } = require("node:child_process");
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const expected = "v" + process.env.PORTABLE_NODE_VERSION;
+            const bundle = path.resolve(".release/bundle");
+            const runtime = process.platform === "win32" ? "node.exe" : "node";
+            const metadata = JSON.parse(fs.readFileSync(path.join(bundle, "RELEASE.json"), "utf8"));
+            assert.equal(process.version, expected, "Packaging Node.js version differs from the pin");
+            assert.equal(metadata.node, expected, "RELEASE.json Node.js version differs from the pin");
+            assert.equal(metadata.bundledRuntime, runtime, "RELEASE.json bundled runtime filename differs from the platform");
+            assert.equal(execFileSync(path.join(bundle, "runtime", runtime), ["--version"], { encoding: "utf8", timeout: 10000 }).trim(),
+              expected, "Bundled Node.js executable version differs from the pin");
+            console.log("Verified bundled Node.js " + expected);
+          '
+      - name: Install external SCIP compiler for enrichment smoke only
+        shell: bash
+        run: |
+          npm install --prefix "$RUNNER_TEMP/scip-tool" --no-save --no-package-lock --no-audit --no-fund @sourcegraph/scip-typescript@0.4.0
+          echo "$RUNNER_TEMP/scip-tool/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Test bundled runtime with isolated HOME and no NODE_PATH
+        env:
+          CODE_ATLAS_SCIP_SMOKE: "1"
+        run: node scripts/smoke-release-bundle.mjs .release/bundle
+      - name: Snapshot installed artifact content
+        run: node scripts/verify-release-archive.mjs snapshot .release/bundle .release/integrity.json
+      - name: Archive verified candidate (Unix)
+        if: runner.os != 'Windows'
+        run: tar -C .release/bundle -czf portable-candidate.tar.gz .
+      - name: Archive verified candidate (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path '.release/bundle/*' -DestinationPath portable-candidate.zip -CompressionLevel Optimal
+      - name: Extract and verify archive (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir .release/extracted
+          tar -xzf portable-candidate.tar.gz -C .release/extracted
+          node scripts/verify-release-archive.mjs verify .release/extracted .release/integrity.json
+      - name: Extract and verify archive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Expand-Archive portable-candidate.zip -DestinationPath .release/extracted
+          node scripts/verify-release-archive.mjs verify .release/extracted .release/integrity.json
+      - name: Recheck extracted artifact runtime
+        env:
+          CODE_ATLAS_SCIP_SMOKE: "1"
+        run: node scripts/smoke-release-bundle.mjs .release/extracted
+      - name: Verify exact v1.8.0 version before and after extraction
+        shell: bash
         run: |
           set -euo pipefail
-          for directory in comparison-master candidate; do
-            (cd "$directory" && pnpm install --frozen-lockfile && node scripts/parser-distribution.mjs prepare --build-missing)
+          for bundle in .release/bundle .release/extracted; do
+            test "$(node -p 'require(process.argv[1]).version' "./$bundle/RELEASE.json")" = 1.8.0
+            test "$(HOME="$RUNNER_TEMP/version-check-home" XDG_CONFIG_HOME="$RUNNER_TEMP/version-check-xdg" "$bundle/bin/code-atlas" --version)" = 1.8.0
           done
-      - name: Switch to matrix test Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ matrix.node }}
-      - name: Build and run equivalent full suites
+      - name: Record native sizes and archive checksum
+        shell: bash
         run: |
-          set -euo pipefail
-          mkdir -p evidence
-          for directory in comparison-master candidate; do
-            (
-              cd "$directory"
-              pnpm build > "../evidence/${directory}-build.log" 2>&1
-              # Both revisions must test against their own built, durable CLI.
-              mkdir -p node_modules/.bin
-              chmod +x dist/cli.js
-              if [[ "$RUNNER_OS" == "Windows" ]]; then
-                printf '%s\r\n' '@echo off' 'node "%~dp0..\..\dist\cli.js" %*' > node_modules/.bin/code-atlas.cmd
-                export CODE_ATLAS_CLI="$(node -p 'require("node:path").resolve("node_modules/.bin/code-atlas.cmd")')"
-              else
-                ln -sf "$PWD/dist/cli.js" node_modules/.bin/code-atlas
-                export CODE_ATLAS_CLI="$(node -p 'require("node:path").resolve("node_modules/.bin/code-atlas")')"
-              fi
-              export PATH="$PWD/node_modules/.bin:$PATH"
-              # Preserve every failed test in TAP; do not mask failures in the comparator.
-              if node --import tsx/esm --test --test-concurrency=2 --test-reporter=tap test/*.test.ts > "../evidence/${directory}-tests.tap" 2>&1; then
-                echo 0 > "../evidence/${directory}-tests.exit"
-              else
-                echo "$?" > "../evidence/${directory}-tests.exit"
-              fi
-            )
-          done
-      - name: Compare failures and skip identity against current master
-        run: |
-          set -euo pipefail
-          node candidate/scripts/compare-release-tests.mjs \
-            --normalize-root "$GITHUB_WORKSPACE/comparison-master" \
-            --normalize-root "$GITHUB_WORKSPACE/candidate" \
-            evidence/comparison-master-tests.tap \
-            evidence/candidate-tests.tap \
-            evidence/current-master-differential.json
-          node --input-type=module -e 'import fs from "node:fs"; const r=JSON.parse(fs.readFileSync("evidence/current-master-differential.json","utf8")); console.log(JSON.stringify({passed:r.passed,baseline:r.baseline,candidate:r.candidate,added:r.added.map(x=>x.identity),changed:r.changed.map(x=>x.identity),addedSkips:r.addedSkips},null,2));'
-      - name: Upload auditable TAP and comparison evidence
+          node --input-type=module -e 'import fs from "node:fs"; import crypto from "node:crypto"; const archive=fs.readdirSync(".").find(name=>/^portable-candidate\.(tar\.gz|zip)$/.test(name)); const bytes=fs.readFileSync(archive); const inventory=JSON.parse(fs.readFileSync(".release/integrity.json")); const metrics={node:process.version,platform:process.platform,arch:process.arch,archive,archiveBytes:bytes.length,sha256:crypto.createHash("sha256").update(bytes).digest("hex"),installedLogicalBytes:inventory.logicalBytes,installedAllocatedBytes:inventory.allocatedBytes}; fs.writeFileSync(".release/metrics.json", JSON.stringify(metrics,null,2)); console.log(metrics);'
+      - name: Upload review artifacts and pruning decisions
+        id: review-artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: current-master-differential-${{ matrix.os }}-node-${{ matrix.node }}
+          name: diagnostic-v180-portable-${{ matrix.platform }}-${{ matrix.arch }}
           path: |
-            evidence/*-tests.tap
-            evidence/*-tests.exit
-            evidence/*-build.log
-            evidence/current-master-differential.json
-          if-no-files-found: warn
+            portable-candidate.*
+            .release/pruning.json
+            .release/integrity.json
+            .release/metrics.json
+            .release/*.log
+            .evidence/*.log
+            .evidence/*.exit
+            .evidence/baseline-metrics.json
+            .evidence/baseline-integrity.json
+            .evidence/regression-comparison.json
+            .evidence/regression-comparison.exit
+          include-hidden-files: true
+          if-no-files-found: ignore
+          compression-level: 0
           retention-days: 14
+      - name: Enforce full-suite regression gate
+        if: always() && steps.review-artifacts.outcome == 'success'
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+
+          const report = JSON.parse(fs.readFileSync(".evidence/regression-comparison.json", "utf8"));
+          if (report.passed !== true) {
+            const summary = `Full-suite regression gate failed: ${report.added.length} added, ${report.changed.length} changed, ${report.addedSkips.length} new skips.`;
+            console.error(summary);
+            const failures = [
+              ...report.added.map((item) => ["added", item]),
+              ...report.changed.map((item) => ["changed", item]),
+              ...report.addedSkips.map((item) => ["new skip", item]),
+            ];
+            for (const [kind, item] of failures) {
+              console.error(`  ${kind}: ${item.identity ?? "(unidentified)"}`);
+            }
+            if (process.env.GITHUB_STEP_SUMMARY) {
+              const lines = ["### Portable full-suite regression gate", "", summary, "", ...failures.map(
+                ([kind, item]) => `- **${kind}**: \`${String(item.identity ?? "(unidentified)").replaceAll("`", "'")}\``,
+              )];
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+            }
+            process.exitCode = 1;
+          }
+          NODE
+      - name: Enforce exact strict candidate count (additional diagnostic check)
+        shell: bash
+        run: |
+          test "$(cat .evidence/candidate-tests.exit)" = 0
+          test "$(cat .evidence/regression-comparison.exit)" = 0
+          node --input-type=module -e 'import fs from "node:fs"; import assert from "node:assert/strict"; const r=JSON.parse(fs.readFileSync(".evidence/regression-comparison.json","utf8")); assert.equal(r.passed,true); assert.deepEqual(r.candidate.summary,{tests:1678,pass:1675,fail:0,cancelled:0,skipped:3,todo:0});'
