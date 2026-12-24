@@ -1,20 +1,16 @@
-name: Current-master full-suite differential (non-release)
+# Branch-local, nonpublishing experiment. Do not merge this workflow into master.
+name: CA-07 PR62 exact product diagnostic (non-release)
 
 on:
-  pull_request:
-    paths:
-      - 'src/core/graph/**'
-      - 'src/storage/atlas/atlas.store.ts'
-      - 'test/phase0-incremental.test.ts'
-      - '.github/workflows/current-master-graph-differential.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  full-suite-differential:
-    name: Master vs candidate / ${{ matrix.os }} / Node ${{ matrix.node }}
+  exact-differential:
+    name: CA-07 exact / ${{ matrix.os }} / Node ${{ matrix.node }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     strategy:
@@ -25,91 +21,103 @@ jobs:
     defaults:
       run:
         shell: bash
+    env:
+      BASE: fc7f2f1cd9dc740ba0452d04eff52c69db09ed2b
+      CANDIDATE: a602e25200d3f6368fadad984c58dd7ded58ca79
+      TARBALL_SHA: d6034a0cf1688e5433bfa9ebc9bda9b3cc845aaa2d5927c0ff5b8c3957214f39
+      PARSER_MANIFEST_SHA: 8a3271e4fea9d0006c873b7109ff4c54484837f295c4fa0fb4ee0ad437004ab9
+      CODE_ATLAS_EVAL_OFFLINE: '1'
     steps:
-      - name: Preserve committed fixture bytes before checkout
-        shell: bash
-        run: git config --global core.autocrlf false
-      - name: Checkout candidate
-        uses: actions/checkout@v4
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: fc7f2f1cd9dc740ba0452d04eff52c69db09ed2b
+          path: baseline
+          fetch-depth: 1
+      - uses: actions/checkout@v4
+        with:
+          ref: a602e25200d3f6368fadad984c58dd7ded58ca79
           path: candidate
-          fetch-depth: 1
-      - name: Checkout exact PR base commit
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.base.sha || 'e7b5eddc9d65be2e7ababf8454b98b465ea2ab9f' }}
-          path: comparison-master
-          fetch-depth: 1
-      - name: Verify comparison identities
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || 'e7b5eddc9d65be2e7ababf8454b98b465ea2ab9f' }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          test "$(git -C comparison-master rev-parse HEAD)" = "$BASE_SHA"
-          test "$(git -C candidate rev-parse HEAD)" = "$HEAD_SHA"
-          printf 'baseline=%s\ncandidate=%s\n' "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_STEP_SUMMARY"
-      - name: Set up pinned native builder Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22.23.3'
-      - run: corepack enable
-      - name: Install and prepare pinned parser dependencies in both revisions
-        run: |
-          set -euo pipefail
-          for directory in comparison-master candidate; do
-            (cd "$directory" && pnpm install --frozen-lockfile && node scripts/parser-distribution.mjs prepare --build-missing)
-          done
-      - name: Switch to matrix test Node
-        uses: actions/setup-node@v4
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-      - name: Build and run equivalent full suites
+      - uses: actions/download-artifact@v4
+        with:
+          name: code-atlas-parser-consumer-package
+          run-id: 51485225291
+          github-token: ${{ github.token }}
+          path: package-artifact
+      - name: Verify exact revisions, approved dependency delta, and shared parser contract
         run: |
           set -euo pipefail
-          mkdir -p evidence
-          for directory in comparison-master candidate; do
+          test "$(git -C baseline rev-parse HEAD)" = "$BASE"
+          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git -C candidate rev-parse HEAD^)" = "$BASE"
+          test "$(git -C candidate diff --name-only "$BASE" HEAD)" = "$(printf 'package.json\npnpm-lock.yaml')"
+          git -C candidate diff --exit-code "$BASE" HEAD -- scripts/parser-sources.json scripts/parser-distribution.mjs scripts/run-ca01-suite.mjs scripts/compare-ca01-tests.mjs scripts/ca01-test-reporter.mjs test/
+          node --input-type=module -e '
+            import fs from "node:fs"; import {createHash} from "node:crypto";
+            const expected = {
+              "baseline/package.json":"ddece8f1ddf0e8bdf1f7ea2eb36417f51b09609d254e20a295bf75d069cf7da6",
+              "baseline/pnpm-lock.yaml":"e86976bc8b04aac60d1645b24d076b627e43cd15b3bf605e4bac09b490c4505b",
+              "candidate/package.json":"0427dd3faa073b87fdb2c3d13cd1928c052b421ac6c4240f35a0b75115cd03c3",
+              "candidate/pnpm-lock.yaml":"3774997605b69327cf5caf698c485cad2db656d9feb3bc7320265ef14baa7b97",
+              "package-artifact/.artifact/showdar2112-code-atlas-1.7.0.tgz":process.env.TARBALL_SHA
+            };
+            for (const [f,h] of Object.entries(expected)) if(createHash("sha256").update(fs.readFileSync(f)).digest("hex")!==h) throw new Error("Hash mismatch "+f);
+            fs.mkdirSync("evidence",{recursive:true});
+            fs.writeFileSync("evidence/inputs.json",JSON.stringify({base:process.env.BASE,candidate:process.env.CANDIDATE,node:process.version,platform:process.platform,arch:process.arch,artifactRun:51485225291,artifactId:17727373943,hashes:expected},null,2));'
+      - name: Restore identical verified parser payload from exact candidate artifact
+        run: |
+          set -euo pipefail
+          for dir in baseline candidate; do
+            mkdir -p "$dir/vendor"
+            tar -xzf package-artifact/.artifact/showdar2112-code-atlas-1.7.0.tgz --strip-components=2 -C "$dir/vendor" package/vendor/parsers
+            (cd "$dir" && node scripts/parser-distribution.mjs verify --all-targets)
+          done
+          node --input-type=module -e 'import fs from "node:fs";import{createHash}from"node:crypto";for(const d of ["baseline","candidate"]){const f=d+"/vendor/parsers/parser-distribution.json";if(createHash("sha256").update(fs.readFileSync(f)).digest("hex")!==process.env.PARSER_MANIFEST_SHA)throw new Error("Parser manifest mismatch "+d);fs.copyFileSync(f,"evidence/"+d+"-parser-manifest.json");}'
+      - name: Frozen install and build both revisions using their respective approved lockfiles
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack prepare pnpm@11.22.0 --activate
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            pnpm config set --location=global packageImportMethod copy
+            test "$(pnpm config get packageImportMethod)" = "copy"
+          fi
+          for dir in baseline candidate; do
+            (cd "$dir" && pnpm install --frozen-lockfile > "../evidence/$dir-install.log" 2>&1 && pnpm build > "../evidence/$dir-build.log" 2>&1)
+          done
+      - name: Run unchanged raw recorder against both durable builds
+        run: |
+          set -euo pipefail
+          evidence_root="$PWD/evidence"
+          for dir in baseline candidate; do
             (
-              cd "$directory"
-              pnpm build > "../evidence/${directory}-build.log" 2>&1
-              # Both revisions must test against their own built, durable CLI.
+              cd "$dir"
               mkdir -p node_modules/.bin
               chmod +x dist/cli.js
               if [[ "$RUNNER_OS" == "Windows" ]]; then
-                printf '%s\r\n' '@echo off' 'node "%~dp0..\..\dist\cli.js" %*' > node_modules/.bin/code-atlas.cmd
+                printf '@echo off\r\nnode "%%~dp0..\\..\\dist\\cli.js" %%*\r\n' > node_modules/.bin/code-atlas.cmd
                 export CODE_ATLAS_CLI="$(node -p 'require("node:path").resolve("node_modules/.bin/code-atlas.cmd")')"
               else
                 ln -sf "$PWD/dist/cli.js" node_modules/.bin/code-atlas
-                export CODE_ATLAS_CLI="$(node -p 'require("node:path").resolve("node_modules/.bin/code-atlas")')"
+                export CODE_ATLAS_CLI="$PWD/node_modules/.bin/code-atlas"
               fi
               export PATH="$PWD/node_modules/.bin:$PATH"
-              # Preserve every failed test in TAP; do not mask failures in the comparator.
-              if node --import tsx/esm --test --test-concurrency=2 --test-reporter=tap test/*.test.ts > "../evidence/${directory}-tests.tap" 2>&1; then
-                echo 0 > "../evidence/${directory}-tests.exit"
-              else
-                echo "$?" > "../evidence/${directory}-tests.exit"
-              fi
+              node scripts/run-ca01-suite.mjs "$evidence_root/$dir"
             )
           done
-      - name: Compare failures and skip identity against current master
+      - name: Require raw differential and strict green on both revisions
         run: |
           set -euo pipefail
-          node candidate/scripts/compare-release-tests.mjs \
-            --normalize-root "$GITHUB_WORKSPACE/comparison-master" \
-            --normalize-root "$GITHUB_WORKSPACE/candidate" \
-            evidence/comparison-master-tests.tap \
-            evidence/candidate-tests.tap \
-            evidence/current-master-differential.json
-          node --input-type=module -e 'import fs from "node:fs"; const r=JSON.parse(fs.readFileSync("evidence/current-master-differential.json","utf8")); console.log(JSON.stringify({passed:r.passed,baseline:r.baseline,candidate:r.candidate,added:r.added.map(x=>x.identity),changed:r.changed.map(x=>x.identity),addedSkips:r.addedSkips},null,2));'
-      - name: Upload auditable TAP and comparison evidence
+          node candidate/scripts/compare-ca01-tests.mjs "$PWD/evidence/baseline" "$PWD/evidence/candidate" "$PWD/evidence/comparison.json" "$PWD/baseline" "$PWD/candidate" "$(node -p 'require("node:os").tmpdir()')"
+          node --input-type=module -e 'import fs from "node:fs";const r=JSON.parse(fs.readFileSync("evidence/comparison.json"));if(!r.strictGreen.baseline||!r.strictGreen.candidate||!r.differentialPass)throw new Error("Strict or differential failed");fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,"Current-base CA07 product diagnostic only; no release authorization.\n\n"+JSON.stringify(r,null,2)+"\n");'
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
-          name: current-master-differential-${{ matrix.os }}-node-${{ matrix.node }}
-          path: |
-            evidence/*-tests.tap
-            evidence/*-tests.exit
-            evidence/*-build.log
-            evidence/current-master-differential.json
-          if-no-files-found: warn
-          retention-days: 14
+          name: ca07-exact-${{ matrix.os }}-node-${{ matrix.node }}
+          path: evidence/
+          include-hidden-files: true
+          if-no-files-found: error
