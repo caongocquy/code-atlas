@@ -35,6 +35,8 @@ import type { SupportedLanguage } from "../graph/parsers/types.js";
 import { AtlasStore } from "../../storage/atlas/atlas.store.js";
 import { getRepositoryIdentity, canonicalRepositoryPath } from "../repository/repository-identity.js";
 import { acquireFrameworkConfig } from "./framework-config-acquisition.js";
+import { acquireNextAppRootMap, captureMappedNextRouteInventory, expectedMappedNextRouteInventory } from "./next-app-root-acquisition.js";
+import { mappedNextScopes, mappedNextRoute } from "../framework/next-application-roots.js";
 import { createFileHash } from "../repository/file-hash.js";
 import { toLexicalDocumentsFromFacts } from "../lexical/lexical-index.service.js";
 import { CURRENT_INDEX_VERSION_DOMAINS, RELIABILITY_VERSION } from "../repository/index-version.js";
@@ -539,6 +541,14 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
     const graphProvenanceComplete = !activeGraph.edges.some((edge) =>
       ["calls", "references", "extends", "implements"].includes(edge.type) && edge.resolution === undefined);
     const activeFramework = store.loadFramework(repoId);
+    const mappedConfigInput = await acquireNextAppRootMap(repoPath, changes.fileHashes);
+    const mappedConfigFact = mappedConfigInput ? materializeFrameworkConfig([mappedConfigInput])[0] : undefined;
+    const previousMappedConfig = activeFramework?.config.find(entry=>entry.kind==="next-app-root-map");
+    const mappedConfigChanged = JSON.stringify(mappedConfigFact) !== JSON.stringify(previousMappedConfig);
+    const mappedConfigPaths = new Map((mappedConfigInput?.objectiveValues.applicationRoots as {configPath:string|null;moduleMode:"commonjs"|"module"}[]|undefined)?.flatMap(entry=>entry.configPath?[[entry.configPath,entry.moduleMode] as const]:[]) ?? []);
+    const mappedInventory=await captureMappedNextRouteInventory(repoPath,mappedConfigInput);
+    if(JSON.stringify(mappedInventory)!==JSON.stringify(expectedMappedNextRouteInventory(changes.fileHashes,mappedConfigInput)))throw new SourceRaceError("mapped Next route inventory");
+
     const legacyNextRoutes = [...legacyNextRouteOwners(activeFramework), ...untrackedNextConventionOwners(activeFramework, sourcePaths)];
     // Evidence completeness is independent of snapshot usability. Published
     // unsupported constructs stay incomplete and current until an input changes.
@@ -561,14 +571,15 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
       && activeSemanticEnabled && !semanticFullRebuild && semanticDirtyPaths.size === 0
       && await options.semanticProviders.embeddingProvider.isAvailable()
       && await options.semanticProviders.vectorStore.isAvailable());
-    if (legacyNextRoutes.length === 0 && !forceRebuild && !graphVersionChanged && scipInputsReadable && scipStatusBeforeRun !== "failed"
+    if (!mappedConfigChanged && legacyNextRoutes.length === 0 && !forceRebuild && !graphVersionChanged && scipInputsReadable && scipStatusBeforeRun !== "failed"
       && previousTerminals !== undefined && terminalDirtyOwners.size === 0
       && manifestInputsCompatible && versionCompatible && semanticCompatible && lexicalDirtyPaths.size === 0
       && changes.addedFiles.length === 0 && changes.changedFiles.length === 0 && changes.deletedFiles.length === 0) {
       for (const [relativePath, contentHash] of changes.fileHashes) {
         const kind = frameworkConfigKind(relativePath);
-        if (kind) await acquireFrameworkConfig(repoPath, relativePath, kind, contentHash);
+        if (kind) await acquireFrameworkConfig(repoPath, relativePath, kind, contentHash, undefined, mappedConfigPaths.get(relativePath));
       }
+      if (JSON.stringify(await acquireNextAppRootMap(repoPath,changes.fileHashes))!==JSON.stringify(mappedConfigInput)||JSON.stringify(await captureMappedNextRouteInventory(repoPath,mappedConfigInput))!==JSON.stringify(mappedInventory)) throw new SourceRaceError("mapped Next route inventory");
       const graph = activeGraph;
       const plan = planInvalidation({ repositoryFiles: sourcePaths, currentFiles: new Map(sourcePaths.map((file) => [file, {
         contentHash: changes.fileHashes.get(file)!, language: getLanguageAdapter(file)!.language,
@@ -615,13 +626,14 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
       sources.set(relativePath, await fs.readFile(path.join(repoPath, relativePath), "utf8"));
     }
 
-    const frameworkConfigInputs: FrameworkConfigInput[] = [];
+    const frameworkConfigInputs: FrameworkConfigInput[] = mappedConfigInput?[mappedConfigInput]:[];
     for (const [relativePath, contentHash] of changes.fileHashes) {
       const kind = frameworkConfigKind(relativePath);
       if (!kind) continue;
-      frameworkConfigInputs.push(await acquireFrameworkConfig(repoPath, relativePath, kind, contentHash));
+      frameworkConfigInputs.push(await acquireFrameworkConfig(repoPath, relativePath, kind, contentHash, undefined, mappedConfigPaths.get(relativePath)));
     }
     const frameworkConfig = materializeFrameworkConfig(frameworkConfigInputs);
+    mappedNextScopes(frameworkConfig);
 
     const units: IndexedSourceUnit[] = [];
     const bindings: Array<{ repositoryId: string; relativePath: string; generationId: string; factBlobKey: FactBlobKey; contentHash: string; language: SupportedLanguage }> = [];
@@ -853,7 +865,11 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
     };
     const previousFramework = activeFramework;
     const changedConfigPaths = new Set([...changes.addedFiles, ...changes.changedFiles, ...changes.deletedFiles].filter((file) => frameworkConfig.some((item) => item.relativePath === file) || previousFramework?.config.some((item) => item.relativePath === file)));
+    const currentMappedRoots=mappedNextScopes(frameworkConfig);
+    const oldMappedRoots=previousMappedConfig?mappedNextScopes(previousFramework?.config??[]):[];
+    const changedMappedKeys=[...changes.addedFiles,...changes.deletedFiles].flatMap(file=>[...(mappedNextRoute(currentMappedRoots,file)?.inputKeys??[]),...(mappedNextRoute(oldMappedRoots,file)?.inputKeys??[])]);
     const changedInputKeys = new Set([
+      ...changedMappedKeys,
       ...[...changes.addedFiles, ...changes.changedFiles, ...changes.deletedFiles]
         .flatMap(nextPagesShapeInputs),
       ...(previousFramework?.config ?? []).filter((item) => changedConfigPaths.has(item.relativePath)).map((item) => item.inputKey),
@@ -865,7 +881,7 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
         .map((file) => `facts:${file}`),
     ]);
     const frameworkInvalidation = planFrameworkInvalidation({
-      paths: [...new Set([...changes.addedFiles, ...changes.changedFiles, ...changes.deletedFiles, ...terminalDirtyOwners, ...legacyNextRoutes])],
+      paths: [...new Set([...changes.addedFiles, ...changes.changedFiles, ...changes.deletedFiles, ...terminalDirtyOwners, ...legacyNextRoutes, ...(mappedConfigChanged?sourcePaths:[])])],
       allPaths: [...new Set([...currentFiles.keys(), ...changes.deletedFiles])],
       changedInputKeys,
       changedLookupKeys: frameworkChangedLookupKeys(previousFramework, frameworkFacts, changes, previousGraph),
@@ -1068,6 +1084,16 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
       const current = await captureReactRouterOccupancy(repoPath, observed.ownerPath, observed.specifier);
       const changed = current.find((entry, index) => JSON.stringify(entry) !== JSON.stringify(observed.snapshot[index]));
       if (changed || current.length !== observed.snapshot.length) throw new SourceRaceError(changed?.relativePath ?? observed.ownerPath);
+    }
+    if (JSON.stringify(await acquireNextAppRootMap(repoPath, changes.fileHashes)) !== JSON.stringify(mappedConfigInput)) throw new SourceRaceError("codeatlas.config.json");
+    if (mappedConfigInput || previousMappedConfig) {
+      for (const root of mappedNextScopes(frameworkConfig)) {
+        for (const input of [root.manifest, root.config]) {
+          if(!input)continue;
+          await acquireFrameworkConfig(repoPath,input.relativePath,input.kind,changes.fileHashes.get(input.relativePath)!,undefined,input.kind==="next"?root.moduleMode:undefined);
+        }
+      }
+      if (JSON.stringify(await captureMappedNextRouteInventory(repoPath,mappedConfigInput))!==JSON.stringify(mappedInventory)) throw new SourceRaceError("mapped Next route inventory");
     }
     const publication = store.publishCandidateGeneration(generation.id, { requireGraph: true, requireLexical: true, terminalDependencies, semanticEnabled: semanticCandidate !== undefined || semanticPreserved, graphStaged: true, frameworkStaged: true, reliabilityStaged: true, lexicalStaged: true, semanticStaged: semanticCandidate !== undefined || semanticPreserved, deletedFiles, fileStates, versions: { graph: GRAPH_INDEX_VERSION, lexical: LEXICAL_INDEX_VERSION, ...(semanticCandidate ? { semantic: VECTOR_INDEX_VERSION } : {}) } });
     phaseTimer.record("metadataFileStates", publication.metadataFileStatesMs);

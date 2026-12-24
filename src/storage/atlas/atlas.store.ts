@@ -1,3 +1,4 @@
+import { validateNextAppRootMarker } from "../../core/config/codeatlas-config.js";
 import { decodeTerminalDependencies, type TerminalDependency } from "../../core/indexing/terminal-dependencies.js";
 import { isScheduledMetadata, isPublishableScheduledDiagnostic, isScheduledCoverage } from "../../core/framework/framework-scheduled.js";
 import { decodeMessageIdentity, isMessageMetadata, isPublishableMessageDiagnostic, isMessageCoverage } from "../../core/framework/framework-message.js";
@@ -421,8 +422,12 @@ function normalizeConfigValue(value: unknown, depth = 0): unknown {
 function normalizeConfig(value: unknown): FrameworkConfigFact {
   if (!isRecord(value) || !hasExactKeys(value, ["relativePath", "scope", "inputKey", "kind", "values", "complete"])
     || !isSafeRelativePath(value.relativePath) || typeof value.scope !== "string" || value.scope.length > MAX_FRAMEWORK_STRING_LENGTH || !isBoundedString(value.inputKey)
-    || !["package", "tsconfig", "jsconfig", "next", "maven", "gradle", "pubspec"].includes(String(value.kind)) || typeof value.complete !== "boolean" || !isRecord(value.values)) {
+    || !["package", "tsconfig", "jsconfig", "next", "maven", "gradle", "pubspec", "next-app-root-map"].includes(String(value.kind)) || typeof value.complete !== "boolean" || !isRecord(value.values)) {
     throw new TypeError("Invalid framework config fact");
+  }
+  if(value.kind==="next-app-root-map"){
+    if(value.relativePath!=="codeatlas.config.json"||value.scope!==""||value.complete!==true||!/^next-app-root-map:codeatlas\.config\.json:[0-9a-f]{64}$/.test(value.inputKey))throw new TypeError("Invalid Next root marker.");
+    validateNextAppRootMarker(value.values);
   }
   const result = { relativePath: value.relativePath, scope: value.scope, inputKey: value.inputKey, kind: value.kind as FrameworkConfigFact["kind"], values: normalizeConfigValue(value.values) as FrameworkConfigFact["values"], complete: value.complete };
   stableJson(result);
