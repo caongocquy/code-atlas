@@ -1,5 +1,6 @@
 import path from "node:path";
 
+import { mappedNextScopes, mappedNextRoute, validateMappedNextContenders } from "../next-application-roots.js";
 import { frameworkEntityKey } from "../framework-identity.js";
 import { DEFAULT_NEXT_PAGE_EXTENSIONS, NEXT_CONFIG_PATHS, NEXT_PAGES_CONVENTION_INPUT, isRootPagesSource, matchRootAppRoute, nextAppPagesShapeInput, nextPagesShapeContenders, nextPagesShapeInputs, nextRootConfig, singleDynamicPagesPath } from "../next-pages-convention.js";
 import type { MaterializedFileFacts } from "../../facts/facts.types.js";
@@ -356,11 +357,21 @@ function detect(ctx: Parameters<FrameworkSemanticAdapter["detect"]>[0]): readonl
     .filter((value) => !(value.moduleSpecifier === "next/router" && provenPages.has(item.relativePath))));
   const genericNext = imports.some((value) => value.moduleSpecifier === "next" || value.moduleSpecifier.startsWith("next/"));
   const genericObserved = genericNext || imports.some((value) => value.moduleSpecifier === "react");
-  if (!configured && !genericObserved && pagesEvidence.length === 0) return [];
+  const scopedRoots=mappedNextScopes(ctx.config);
+  validateMappedNextContenders(scopedRoots,ctx.facts.map(item=>item.relativePath));
+  const scoped = scopedRoots.flatMap(root=>{
+    const route=root.routeDirectory&&ctx.facts.find(item=>mappedNextRoute([root],item.relativePath)!==undefined);
+    if(!route)return [];
+    return [{framework:"next" as const, scope:root.scope, configured:true, observed:true, complete:true, capabilities:["next.app_routes"],
+      refs:[...refsFor(root.map.relativePath,root.map.inputKey),...refsFor(root.manifest.relativePath,root.manifest.inputKey),...(root.config?refsFor(root.config.relativePath,root.config.inputKey):[]),...refsFor(route.relativePath,"facts:"+route.relativePath)],
+    }];
+  });
+  if (!configured && !genericObserved && pagesEvidence.length === 0) return scoped;
   const refs = config.flatMap((item) => refsFor(item.relativePath, item.inputKey));
   const genericNextConfigured = configured && config.some((item) => Object.hasOwn(item.values, "next"));
   const hasGenericNext = genericNext || genericNextConfigured;
   return [
+    ...scoped,
     ...(configured || genericObserved
       ? [{ framework: "react" as const, scope: "root", configured, observed: genericObserved, capabilities: ["react.component_usage"], refs, complete: config.every((item) => item.complete) }]
       : []),
@@ -376,6 +387,7 @@ function detect(ctx: Parameters<FrameworkSemanticAdapter["detect"]>[0]): readonl
 function analyze(ctx: FrameworkAnalysisContext): { evidence: readonly FrameworkEvidence[]; dependencies: readonly { framework: "react" | "next"; scope: string; ownerPath: string; inputKeys: readonly string[]; lookupKeys: readonly string[]; complete: boolean }[] } {
   const evidence: FrameworkEvidence[] = [];
   const dependencies = [] as { framework: "react" | "next"; scope: string; ownerPath: string; inputKeys: readonly string[]; lookupKeys: readonly string[]; complete: boolean }[];
+  const scopedRoots = mappedNextScopes(ctx.config);
   const nextPackage = rootNextPackage(ctx.config);
   const rootConfig = nextRootConfig(ctx.config);
   const shapes = nextPackage ? unambiguousPagesShapes(ctx.lookupFacts ?? ctx.facts, rootConfig) : new Map<string, number>();
@@ -386,6 +398,11 @@ function analyze(ctx: FrameworkAnalysisContext): { evidence: readonly FrameworkE
     const nextFile = materialized.relativePath;
     const inputKey = `facts:${nextFile}`;
     const syntax = materialized.facts.frameworkSyntax;
+    const scopedRoute=mappedNextRoute(scopedRoots,nextFile);
+    if(scopedRoute){
+      const root=scopedRoute.root;
+      dependencies.push({framework:"next",scope:root.scope,ownerPath:nextFile,inputKeys:[inputKey,root.map.inputKey,root.manifest.inputKey,"facts:"+root.manifest.relativePath,...NEXT_CONFIG_PATHS.map(file=>"facts:"+root.path+"/"+file),...(root.config?[root.config.inputKey]:[]),...scopedRoute.inputKeys],lookupKeys:[],complete:syntax?.complete===true});
+    }
     const isPagesFile = isRootPagesSource(nextFile);
     const shapeInputs = nextPagesShapeInputs(nextFile);
     const shapeInput = shapeInputs.at(-1);
@@ -400,7 +417,7 @@ function analyze(ctx: FrameworkAnalysisContext): { evidence: readonly FrameworkE
     // an incomplete React dependency for an unrelated malformed source.
     // Keep Next route entrypoints covered, including route.ts handlers.
     const nextEntrypoint = /^app\/(?:.*\/)?(?:page|layout|route)\.ts$/.test(materialized.relativePath);
-    if (!syntax.complete && materialized.relativePath.endsWith(".ts") && jsxNodes.length === 0 && !nextEntrypoint) continue;
+    if (!syntax.complete && materialized.relativePath.endsWith(".ts") && jsxNodes.length === 0 && !nextEntrypoint && !scopedRoute) continue;
     const lookupKeys = [...new Set(jsxNodes.map((node) => `jsx:${node.name}`))].sort();
     const dependency = { framework: "react" as const, scope: "root", ownerPath: materialized.relativePath, inputKeys: [inputKey], complete: syntax.complete };
     const configKeysByLookup = new Map(lookupKeys.map((key) => [key, new Set<string>()]));
@@ -454,7 +471,18 @@ function analyze(ctx: FrameworkAnalysisContext): { evidence: readonly FrameworkE
         evidence.push({ evidenceId: `next-route:${nextFile}`, framework: "next", adapterId: "react-next", adapterVersion: "1.0.0", strategy: "next-route-convention", capability: router === "pages" ? "next.pages_routes" : "next.app_routes", relativePath: nextFile, origin: "framework_inferred", confidence: "exact", refs: entity.refs, entities: [entity], applicable: true, supported: true, attempted: true, state: "candidate", outputKind: "relationship", relationKind: "route_binding", sourceCandidates: fileNodes, targetCandidates: [{ kind: "framework", entity: canonical.ref }] });
       }
     }
-    const nextDetected = ctx.detections.some((item) => item.framework === "next" && (item.configured || item.observed)
+    if(scopedRoute && syntax.complete){
+      const mapped=scopedRoute.root, routePath=scopedRoute.routePath;
+      const kind=scopedRoute.kindName==="layout"?"layout":"route";
+      const canonical=canonicalizeNextRoute({framework:"next",scope:mapped.scope,router:"app",kind,path:routePath,method:null,conditions:[],owner:kind==="layout"?nextFile:null});
+      const refs=[...refsFor(nextFile,inputKey),...refsFor(mapped.map.relativePath,mapped.map.inputKey),...refsFor(mapped.manifest.relativePath,mapped.manifest.inputKey),...(mapped.config?refsFor(mapped.config.relativePath,mapped.config.inputKey):[])];
+      if(canonical.kind==="canonical"){
+        const entity={ref:canonical.ref,displayName:routePath,declarationKey:"route:"+nextFile,confidence:"exact" as const,refs};
+        const fileNodes=localNodes.filter(node=>node.type==="file").map((node):FrameworkSubjectRef=>({kind:"language",nodeId:node.id}));
+        evidence.push({evidenceId:"next-scoped-route:"+nextFile,framework:"next",adapterId:"react-next",adapterVersion:"1.0.0",strategy:"next-scoped-app-route",capability:"next.app_routes",relativePath:nextFile,origin:"framework_inferred",confidence:"exact",refs,entities:[entity],applicable:true,supported:true,attempted:true,state:"candidate",outputKind:"relationship",relationKind:"route_binding",sourceCandidates:fileNodes,targetCandidates:[{kind:"framework",entity:canonical.ref}]});
+      } else throw new Error("Unsupported scoped Next route identity: "+nextFile);
+    }
+    const nextDetected = ctx.detections.some((item) => item.framework === "next" && item.scope === "root" && (item.configured || item.observed)
       && !(item.capabilities.length === 1 && item.capabilities[0] === "next.pages_routes"));
     const directives = nextDetected ? syntax.nodes.filter((node) => node.kind === "directive" && (node.name === "use client" || node.name === "use server")) : [];
     for (const directive of directives) {

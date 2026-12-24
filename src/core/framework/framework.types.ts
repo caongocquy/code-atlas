@@ -198,7 +198,7 @@ export interface FrameworkConfigFact {
   relativePath: string;
   scope: string;
   inputKey: string;
-  kind: "package" | "tsconfig" | "jsconfig" | "next" | "maven" | "gradle" | "pubspec";
+  kind: "package" | "tsconfig" | "jsconfig" | "next" | "maven" | "gradle" | "pubspec" | "next-app-root-map";
   values: Readonly<Record<string, FrameworkConfigValue>>;
   complete: boolean;
 }
