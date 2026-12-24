@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -39,10 +40,14 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def valid_bearer(token):
+    return re.fullmatch(r"[-A-Za-z0-9._~+/]+=*", token, flags=re.ASCII) is not None
+
+
 def api(endpoint):
     # curl drops Authorization on cross-origin redirects (artifact blob storage).
     token = os.environ['GITHUB_TOKEN']
-    check(token and all(c.isalnum() or c == '_' for c in token), 'token format')
+    check(valid_bearer(token), 'token format')
     config = ('header = "Authorization: Bearer ' + token + '"\n').encode()
     return subprocess.check_output(['curl', '--config', '-', '--fail', '--silent', '--show-error', '--location', '--proto', '=https', '--proto-redir', '=https', '--max-time', '300', '-H', 'Accept: application/vnd.github+json', 'https://api.github.com/repos/' + REPO + '/' + endpoint], input=config)
 
