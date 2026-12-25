@@ -16,18 +16,20 @@
       "integrity": "sha512-1fCbmzAskZkxcZzN41sFZ2br2iqTYP3tKls1b/HKGNPQUVOpsUxpmGxdN/wMqAk3jYZnYBR1dd/y/0avMeU7dw==",
       "patch": {
         "path": "parser-patches/javascript-jsx-reserved.patch",
-        "sha256": "7e692dd903db5373dc79f2db914faac69f45cbfc44c968563fd6cdc481b874f5",
-        "grammarVersion": "0.25.0+codeatlas.jsx-reserved.1",
+        "sha256": "d0292f1a852d1a9449decccbefe2974d7f844e0d9e1e688523122f2d2677c388",
+        "grammarVersion": "0.25.0+codeatlas.jsx-reserved.1.asi.1",
         "generator": "tree-sitter-cli@0.25.10 (da6fe9beb4f7f67beb75914ca8e0d48ae48d6406), ABI 15",
         "before": {
           "grammar.js": "80b3c803ee463fa769dbaf71537b8b7d432e108c28d7ba16cc0511cce8b110ab",
           "src/grammar.json": "7d9364b824be9250ba023065784550475d277b9dc9a7d20f9bebe9e471c908c3",
-          "src/parser.c": "67209ca7ef6e1a4f74e29e48b5928455f892fe1821a3960fbcd62f4e972f7384"
+          "src/parser.c": "67209ca7ef6e1a4f74e29e48b5928455f892fe1821a3960fbcd62f4e972f7384",
+          "src/scanner.c": "b3d3f64284d97bf80749c026862427782cf7ecc0b7dc094e6698ab311c9a42c7"
         },
         "after": {
           "grammar.js": "42966e6365cf84ceb2bd564bd43f045070ca1415d10bab0cbc1a1b864d6695c7",
           "src/grammar.json": "4b107b5a264b665d1f1e99c6ab773eec7a8c8a14449c5808d67050d450b4ed2a",
-          "src/parser.c": "78a9dc705222143615f65fb75e80113cb3cc25ed2fd2114e09cc4422724e33c2"
+          "src/parser.c": "78a9dc705222143615f65fb75e80113cb3cc25ed2fd2114e09cc4422724e33c2",
+          "src/scanner.c": "638898c45bce79c007b4a832e63978bdf79e7a9f64f793130c7196b5757fd9c1"
         }
       }
     },

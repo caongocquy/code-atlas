@@ -470,22 +470,30 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
     }
     const forceRebuild = operation === "reindex" || previousManifest === undefined || legacyRepository;
     const previousBindings = new Map(operation === "reindex" ? [] : previousManifest?.files.map((file) => [file.relativePath, file]) ?? []);
+    const sourcePaths = changes.relativeFiles.filter((file) => getLanguageAdapter(file));
+    // A parser/facts identity change invalidates derived documents even when source bytes are unchanged.
+    const parserChangedPaths = new Set(sourcePaths.filter((file) => {
+      const binding = previousBindings.get(file), adapter = getLanguageAdapter(file)!;
+      return binding !== undefined && binding.factBlobKey !== factBlobKey({
+        contentHash: binding.contentHash, language: adapter.language, parserIdentity: parserMetadata(adapter),
+        factsVersion: CURRENT_INDEX_VERSION_DOMAINS.factsVersion, factsSchemaVersion: CURRENT_INDEX_VERSION_DOMAINS.factsSchemaVersion,
+      });
+    }));
     const previousLexicalStates = store.getFileCapabilityStates(repoId, "lexical");
     const previousSemanticStates = store.getFileCapabilityStates(repoId, "semantic");
     const activeSemanticEnabled = store.hasActiveSemanticCapability(repoId);
     const lexicalFullRebuild = forceRebuild || storedLexicalVersion !== LEXICAL_INDEX_VERSION;
     const lexicalDirtyPaths = new Set(changes.relativeFiles.filter((file) => {
       const state = previousLexicalStates.get(file);
-      return lexicalFullRebuild || state?.state !== "ready" || state.version !== LEXICAL_INDEX_VERSION || state.fileHash !== changes.fileHashes.get(file);
+      return lexicalFullRebuild || parserChangedPaths.has(file) || state?.state !== "ready" || state.version !== LEXICAL_INDEX_VERSION || state.fileHash !== changes.fileHashes.get(file);
     }));
     const semanticProviderIdentity = options.semanticProviders ? embeddingProviderIdentity(options.semanticProviders.embeddingProvider) : undefined;
     const semanticFullRebuild = forceRebuild || store.getVersion(repoId, "semantic") !== VECTOR_INDEX_VERSION
       || [...previousSemanticStates.values()].some((state) => state.providerIdentity !== semanticProviderIdentity
         || !hasVectorStoreGeneration(state.generation, options.semanticProviders?.vectorStore.id ?? ""));
-    const sourcePaths = changes.relativeFiles.filter((file) => getLanguageAdapter(file));
     const semanticDirtyPaths = new Set(sourcePaths.filter((file) => {
       const state = previousSemanticStates.get(file);
-      return semanticFullRebuild || state?.state !== "ready" || state.fileHash !== changes.fileHashes.get(file);
+      return semanticFullRebuild || parserChangedPaths.has(file) || state?.state !== "ready" || state.fileHash !== changes.fileHashes.get(file);
     }));
     const semanticReusePaths = sourcePaths.filter((file) => !semanticDirtyPaths.has(file));
     const lexicalReusePaths = changes.relativeFiles.filter((file) => !lexicalDirtyPaths.has(file));
@@ -528,13 +536,7 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
       scipFingerprint,
       scipStatus: scipStatusBeforeRun,
     };
-    const parserCompatible = sourcePaths.every((file) => {
-      const binding = previousBindings.get(file), adapter = getLanguageAdapter(file)!;
-      return !binding || binding.factBlobKey === factBlobKey({
-        contentHash: binding.contentHash, language: adapter.language, parserIdentity: parserMetadata(adapter),
-        factsVersion: CURRENT_INDEX_VERSION_DOMAINS.factsVersion, factsSchemaVersion: CURRENT_INDEX_VERSION_DOMAINS.factsSchemaVersion,
-      });
-    });
+    const parserCompatible = parserChangedPaths.size === 0;
     const manifestInputsCompatible = previousBindings.size === sourcePaths.length
       && sourcePaths.every((file) => previousBindings.get(file)?.contentHash === changes.fileHashes.get(file));
     const activeGraph = store.loadGraph(repoId);
@@ -1066,7 +1068,9 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
         ...(!semanticCandidate && preservedSemantic ? [{ file: unit.relativePath, capability: "semantic" as const, input: {
           fileHash: preservedSemantic.fileHash,
           version: preservedSemantic.version,
-          state: semanticFailure ? "error" as const : preservedSemantic.state,
+          state: semanticFailure ? "error" as const
+            : parserChangedPaths.has(unit.relativePath) && preservedSemantic.state === "ready" ? "stale" as const
+            : preservedSemantic.state,
           generation: preservedSemantic.generation,
           providerIdentity: preservedSemantic.providerIdentity,
           itemCount: preservedSemantic.itemCount,

@@ -11,6 +11,7 @@ import { getRepositoryIdentity } from "../src/core/repository/repository-identit
 import { AtlasStore } from "../src/storage/atlas/atlas.store.js";
 import { CURRENT_INDEX_VERSION_DOMAINS } from "../src/core/repository/index-version.js";
 import { getRepositoryStatusReadOnly } from "../src/core/repository/repository-status.service.js";
+import { getLanguageAdapter } from "../src/core/graph/parsers/registry.js";
 
 function semanticFixtures(): { embeddingProvider: EmbeddingProvider & { calls: number; fail: boolean }; vectorStore: VectorStore; upsertCalls: number } {
   const points = new Map<string, VectorPoint>();
@@ -461,5 +462,88 @@ test("an empty repository publishes a valid zero-symbol generation", async () =>
     }
   } finally {
     await rm(repoPath, { recursive: true, force: true });
+  }
+});
+
+test("parser identity change refreshes only affected derived files and retains disabled semantic rows as stale", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "ca07-parser-identity-"));
+  const fixtures = semanticFixtures();
+  const adapter = getLanguageAdapter("entry.js")!;
+  const original = adapter.metadata.grammarVersion;
+  const repoId = getRepositoryIdentity(root).id;
+  const snapshot = () => {
+    const store = new AtlasStore(path.join(root, ".codeatlas", "atlas.db"));
+    try {
+      return {
+        generation: store.getActiveGenerationId(repoId),
+        facts: store.getGenerationManifest(repoId)!.files.map(file => [file.relativePath, file.factBlobKey] as const),
+        lexical: store.getFileCapabilityStates(repoId, "lexical"),
+        semantic: store.getFileCapabilityStates(repoId, "semantic"),
+        unaffectedVectors: store.getActiveSemanticPoints(repoId, ["other.ts"]),
+        affectedVectors: store.getActiveSemanticPoints(repoId, ["entry.js"]),
+      };
+    } finally { store.close(); }
+  };
+  try {
+    await writeFile(path.join(root, "entry.js"), "export function entry() { return 1; }\n");
+    await writeFile(path.join(root, "other.ts"), "export function other() { return 2; }\n");
+    // The fixture parses identically under both grammar versions; the real
+    // generation, facts, lexical and vector stores are exercised across the
+    // persisted identity change without needing a second host-native binary.
+    adapter.metadata.grammarVersion = "0.25.0+codeatlas.jsx-reserved.1";
+    const first = await indexRepository(root, { skipGit: true, includeSemantic: true, semanticProviders: fixtures });
+    assert.equal(first.kind, "published", JSON.stringify(first));
+    const before = snapshot();
+    assert.ok(before.affectedVectors.length > 0);
+    assert.ok(before.unaffectedVectors.length > 0);
+    adapter.metadata.grammarVersion = "0.25.0+codeatlas.jsx-reserved.1.asi.1";
+    const migrated = await syncRepository(root, { skipGit: true });
+    assert.equal(migrated.kind, "published", JSON.stringify(migrated));
+    assert.equal(migrated.counters.filesParsed, 1);
+    assert.deepEqual(migrated.incrementalPlan.lexical.dirtyPaths, ["entry.js"]);
+    assert.deepEqual(migrated.incrementalPlan.lexical.reusedPaths, ["other.ts"]);
+    const after = snapshot();
+    assert.notEqual(after.generation, before.generation);
+    assert.notEqual(new Map(after.facts).get("entry.js"), new Map(before.facts).get("entry.js"));
+    assert.equal(new Map(after.facts).get("other.ts"), new Map(before.facts).get("other.ts"));
+    assert.equal(after.semantic.get("entry.js")?.state, "stale");
+    assert.equal(after.semantic.get("other.ts")?.state, "ready");
+    assert.deepEqual(after.affectedVectors, before.affectedVectors);
+    assert.deepEqual(after.unaffectedVectors, before.unaffectedVectors);
+    const refreshed = await syncRepository(root, { skipGit: true, includeSemantic: true, semanticProviders: fixtures });
+    assert.equal(refreshed.kind, "published", JSON.stringify(refreshed));
+    assert.deepEqual(refreshed.incrementalPlan.semantic.dirtyPaths, ["entry.js"]);
+    assert.deepEqual(refreshed.incrementalPlan.semantic.reusedPaths, ["other.ts"]);
+    const final = snapshot();
+    assert.equal(final.semantic.get("entry.js")?.state, "ready");
+    assert.deepEqual(final.unaffectedVectors, before.unaffectedVectors);
+    assert.ok(final.affectedVectors.length > 0);
+    const noOp = await syncRepository(root, { skipGit: true, includeSemantic: true, semanticProviders: fixtures });
+    assert.equal(noOp.kind, "published");
+    assert.equal(noOp.counters.filesParsed, 0);
+    assert.equal(noOp.counters.lexicalFilesUpdated, 0);
+    assert.equal(noOp.generationId, final.generation);
+
+    // An enabled provider also refreshes an affected, formerly-ready file on
+    // identity changes, and a pre-publication failure must retain last-good.
+    adapter.metadata.grammarVersion = "0.25.0+codeatlas.jsx-reserved.1";
+    const writeCandidate = AtlasStore.prototype.writeCandidateLexicalDocuments;
+    try {
+      AtlasStore.prototype.writeCandidateLexicalDocuments = () => { throw new Error("parser-migration write failure"); };
+      const failed = await syncRepository(root, { skipGit: true, includeSemantic: true, semanticProviders: fixtures });
+      assert.equal(failed.kind, "failed");
+      assert.deepEqual(snapshot(), final);
+    } finally { AtlasStore.prototype.writeCandidateLexicalDocuments = writeCandidate; }
+    const enabled = await syncRepository(root, { skipGit: true, includeSemantic: true, semanticProviders: fixtures });
+    assert.equal(enabled.kind, "published");
+    assert.deepEqual(enabled.incrementalPlan.lexical.dirtyPaths, ["entry.js"]);
+    assert.deepEqual(enabled.incrementalPlan.semantic.dirtyPaths, ["entry.js"]);
+    assert.deepEqual(enabled.incrementalPlan.semantic.reusedPaths, ["other.ts"]);
+    const restored = snapshot();
+    assert.equal(restored.semantic.get("entry.js")?.state, "ready");
+    assert.deepEqual(restored.unaffectedVectors, before.unaffectedVectors);
+  } finally {
+    adapter.metadata.grammarVersion = original;
+    await rm(root, { recursive: true, force: true });
   }
 });
