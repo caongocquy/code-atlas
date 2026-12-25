@@ -21,6 +21,7 @@ import { splitLargeSymbol } from "../semantic/split-symbol.js";
 import { silentProgressRunner } from "../progress/silent-progress-runner.js";
 import { codeChunksFromFacts, type IndexedSourceUnit } from "../indexing/indexing.types.js";
 import { searchableIdentifier } from "./searchable-identifier.js";
+import { assignedCallableNames } from "./assigned-callable-name.js";
 
 export type LexicalIndexOptions = {
   progress?: ProgressRunner;
@@ -57,13 +58,14 @@ function documentId(repoId: string, file: string, chunk: CodeChunk, index: numbe
     .digest("hex");
 }
 
-function toDocuments(repoId: string, file: string, chunks: CodeChunk[], qualifiedNames?: readonly string[]): LexicalDocument[] {
+function toDocuments(repoId: string, file: string, chunks: CodeChunk[], qualifiedNames?: readonly string[], assignedNames?: readonly (string | undefined)[]): LexicalDocument[] {
   return chunks.map((chunk, index) => ({
     documentId: documentId(repoId, file, chunk, index),
     file,
     symbolName: searchableIdentifier(chunk.symbolName),
     qualifiedName: searchableIdentifier(qualifiedNames?.[index] ?? chunk.symbolName),
     symbolType: chunk.symbolType,
+    ...(assignedNames?.[index] ? { assignedName: assignedNames[index] } : {}),
     content: chunk.content,
     startLine: chunk.startLine,
     endLine: chunk.endLine,
@@ -71,6 +73,7 @@ function toDocuments(repoId: string, file: string, chunks: CodeChunk[], qualifie
 }
 
 export function toLexicalDocumentsFromFacts(repositoryId: string, unit: IndexedSourceUnit): LexicalDocument[] {
+  const aliases = assignedCallableNames(unit);
   const scopes = new Map(unit.facts.containmentScopes.map((scope) => [scope.localId, scope]));
   const entries = codeChunksFromFacts(unit).flatMap((chunk, index) => {
     const symbol = unit.facts.symbols[index];
@@ -87,7 +90,8 @@ export function toLexicalDocumentsFromFacts(repositoryId: string, unit: IndexedS
       ? `${owner.name}.${symbol.name}`
       : chunk.symbolName;
 
-    return splitLargeSymbol(chunk).map((part) => ({ part, qualifiedName }));
+    const assignedName = symbol ? aliases.get(symbol.localId) : undefined;
+    return splitLargeSymbol(chunk).map((part) => ({ part, qualifiedName, assignedName }));
   });
 
   return toDocuments(
@@ -95,6 +99,7 @@ export function toLexicalDocumentsFromFacts(repositoryId: string, unit: IndexedS
     unit.relativePath,
     entries.map(({ part }) => part),
     entries.map(({ qualifiedName }) => qualifiedName),
+    entries.map(({ assignedName }) => assignedName),
   );
 }
 

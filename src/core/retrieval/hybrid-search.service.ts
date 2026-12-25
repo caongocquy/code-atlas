@@ -16,6 +16,7 @@ const RRF_K = 60;
 export type HybridSearchResult = SearchResult & {
   vectorScore?: number;
   lexicalScore?: number;
+  assignedName?: string;
   fusionScore: number;
   vectorRank?: number;
   lexicalRank?: number;
@@ -153,6 +154,7 @@ export async function inspectHybridSearch(
     if (existing) {
       existing.lexicalScore = result.lexicalScore;
       existing.lexicalRank = rank;
+      if (result.assignedName !== undefined) existing.assignedName = result.assignedName;
 
       existing.fusionScore += contribution;
 
