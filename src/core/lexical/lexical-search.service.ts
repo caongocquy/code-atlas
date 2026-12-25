@@ -15,6 +15,7 @@ export type LexicalSearchResult = SearchResult & {
   lexicalScore: number;
   snippet: string;
   lexicalRankGroup?: string;
+  assignedName?: string;
 };
 
 function identifierParts(value: string): string[] {
@@ -129,6 +130,7 @@ export async function searchLexical(
       repoId,
       file: row.file,
       symbolName: row.symbolName,
+      ...(row.assignedName === undefined ? {} : { assignedName: row.assignedName }),
       symbolType: row.symbolType,
       startLine: row.startLine,
       endLine: row.endLine,
