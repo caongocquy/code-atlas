@@ -64,6 +64,8 @@ export type LexicalDocument = {
   file: string;
   symbolName?: string;
   qualifiedName?: string;
+  /** Parser-proven lexical alias of a directly assigned JavaScript callable. */
+  assignedName?: string;
   symbolType?: string;
   content: string;
   startLine?: number;

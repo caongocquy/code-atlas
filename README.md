@@ -257,6 +257,14 @@ Lexical relevance now uses owner-qualified names when parser facts identify a
 class or member owner. Bare identifier queries remain ambiguity-safe, and
 deterministic ordering is not treated as relevance evidence.
 
+JavaScript direct static property writes such as
+`client.prototype.persist = function () { … }` are searchable by their assigned
+property name. Lexical results expose optional `assignedName` evidence while
+keeping the original callable identity, body range and graph/vector data.
+Computed, indirect, compound and malformed assignments are not inferred.
+A normal `code-atlas sync` upgrades older lexical indexes once; compatible
+facts, graph and semantic vectors are reused without downloading models.
+
 ## Agent integrations
 
 CodeAtlas currently supports eight first-class integrations:

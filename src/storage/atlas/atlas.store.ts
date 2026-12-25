@@ -77,6 +77,7 @@ type ExactLexicalTargetRow = {
   file: string;
   symbol_name: string | null;
   qualified_name: string | null;
+  assigned_name: string | null;
   symbol_type: string | null;
   start_line: number | null;
   end_line: number | null;
@@ -84,7 +85,7 @@ type ExactLexicalTargetRow = {
 
 function matchesBareIdentifier(row: ExactLexicalTargetRow, identifier: string): boolean {
   const normalize = (value: string | null): string => value?.replace(/\$/g, "").toLowerCase() ?? "";
-  return [normalize(row.symbol_name), normalize(row.qualified_name)]
+  return normalize(row.assigned_name) === identifier || [normalize(row.symbol_name), normalize(row.qualified_name)]
     .some((value) => value === identifier || value.startsWith(`${identifier} `));
 }
 
@@ -1385,13 +1386,13 @@ export class AtlasStore {
       const deleteFile = this.database.prepare("DELETE FROM generation_lexical_documents WHERE generation_id = ? AND file = ?");
       const insert = this.database.prepare(
         `INSERT INTO generation_lexical_documents
-         (repository_id, generation_id, document_id, file, symbol_name, qualified_name, symbol_type, content, start_line, end_line)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (repository_id, generation_id, document_id, file, symbol_name, qualified_name, symbol_type, content, start_line, end_line, assigned_name)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const update of updates) {
         documentsDeleted += Number(deleteFile.run(generationId, update.file).changes);
         for (const document of update.documents) {
-          insert.run(generation.repository_id, generationId, document.documentId, document.file, document.symbolName ?? null, document.qualifiedName ?? null, document.symbolType ?? null, document.content, document.startLine ?? null, document.endLine ?? null);
+          insert.run(generation.repository_id, generationId, document.documentId, document.file, document.symbolName ?? null, document.qualifiedName ?? null, document.symbolType ?? null, document.content, document.startLine ?? null, document.endLine ?? null, document.assignedName ?? null);
           documentsInserted += 1;
         }
       }
@@ -1418,8 +1419,8 @@ export class AtlasStore {
         .run(generation.repository_id, generationId);
       const insertSql =
         `INSERT INTO generation_lexical_documents
-         (repository_id, generation_id, document_id, file, symbol_name, qualified_name, symbol_type, content, start_line, end_line)
-         SELECT repository_id, ?, document_id, file, symbol_name, qualified_name, symbol_type, content, start_line, end_line
+         (repository_id, generation_id, document_id, file, symbol_name, qualified_name, symbol_type, content, start_line, end_line, assigned_name)
+         SELECT repository_id, ?, document_id, file, symbol_name, qualified_name, symbol_type, content, start_line, end_line, assigned_name
          FROM generation_lexical_documents
          WHERE repository_id = ? AND generation_id = ? AND file IN (%PATHS%)`;
       for (let offset = 0; offset < reusePaths.length; offset += 400) {
@@ -2433,12 +2434,16 @@ export class AtlasStore {
       const terms = [...new Set(matchQuery.split(/\s+OR\s+|\s+AND\s+|[()]/).map((term) => term.replace(/\*/g, "").trim()).filter(Boolean))];
       const patterns = terms.map((term) => `%${term.replace(/[\\%_]/g, "\\$&")}%`);
       const normalizedTerms = terms.map((term) => term.toLowerCase());
+      // Read-only access to an old schema-3 index must not require a write.
+      const assignedNameColumn = this.readOnly && !this.hasColumn("generation_lexical_documents", "assigned_name") ? "NULL" : "assigned_name";
+      const assignedName = `lower(replace(COALESCE(${assignedNameColumn}, ''), '$', ''))`;
       const match = terms.length > 0
-        ? terms.map(() => "(content LIKE ? OR file LIKE ? OR COALESCE(symbol_name, '') LIKE ? OR COALESCE(qualified_name, '') LIKE ?)").join(" OR ")
+        ? terms.map(() => `(content LIKE ? OR file LIKE ? OR COALESCE(symbol_name, '') LIKE ? OR COALESCE(qualified_name, '') LIKE ? OR ${assignedName} LIKE ? ESCAPE '\\')`).join(" OR ")
         : "0";
       const exactNameOrder = terms.length > 0
         ? `CASE WHEN lower(COALESCE(symbol_name, '')) IN (${terms.map(() => "?").join(", ")})
                  OR lower(COALESCE(qualified_name, '')) IN (${terms.map(() => "?").join(", ")})
+                 OR ${assignedName} = ?
                THEN 1 ELSE 0 END`
         : "0";
       const coverageOrder = (columns: string[]): string => terms.length > 0
@@ -2449,13 +2454,14 @@ export class AtlasStore {
         : "0";
       const nameCoverageOrder = terms.length > 0
         ? `(${terms.map(() => `CASE WHEN lower(COALESCE(symbol_name, '')) LIKE ?
-              OR (${ownerMatch} AND lower(COALESCE(qualified_name, '')) LIKE ?) THEN 1 ELSE 0 END`).join(" + ")}) * 1.0 / ${terms.length}`
+              OR (${ownerMatch} AND lower(COALESCE(qualified_name, '')) LIKE ?)
+              OR ${assignedName} LIKE ? ESCAPE '\\' THEN 1 ELSE 0 END`).join(" + ")}) * 1.0 / ${terms.length}`
         : "0";
       const fileCoverageOrder = coverageOrder(["file"]);
       const contentCoverageOrder = coverageOrder(["content"]);
       const ambiguousBareIdentifier = bareIdentifier
         ? countLogicalExactTargets(this.database.prepare(
-          `SELECT file, symbol_name, qualified_name, symbol_type, start_line, end_line
+          `SELECT file, symbol_name, qualified_name, ${assignedNameColumn} AS assigned_name, symbol_type, start_line, end_line
            FROM generation_lexical_documents
            WHERE repository_id = ? AND generation_id = ?
              AND (? IS NULL OR file LIKE ?)
@@ -2464,12 +2470,14 @@ export class AtlasStore {
                OR instr(lower(replace(COALESCE(symbol_name, ''), '$', '')), ? || ' ') = 1
                OR lower(replace(COALESCE(qualified_name, ''), '$', '')) = ?
                OR instr(lower(replace(COALESCE(qualified_name, ''), '$', '')), ? || ' ') = 1
+               OR ${assignedName} = ?
              )`,
         ).all(
           repoId,
           activeGenerationId,
           filePrefix ?? null,
           filePrefix ? `${filePrefix}%` : null,
+          bareIdentifier,
           bareIdentifier,
           bareIdentifier,
           bareIdentifier,
@@ -2481,7 +2489,7 @@ export class AtlasStore {
         : "exact_name_match DESC, name_coverage DESC, file_coverage DESC, content_coverage DESC, file ASC, start_line ASC, document_id ASC";
       const rows = this.database.prepare(
         `WITH owner_context(value) AS (SELECT value FROM json_each(?))
-         SELECT document_id, file, symbol_name, qualified_name, symbol_type,
+         SELECT document_id, file, symbol_name, qualified_name, ${assignedNameColumn} AS assigned_name, symbol_type,
                 content, start_line, end_line,
                 ${exactNameOrder} AS exact_name_match,
                 (${nameCoverageOrder}) AS name_coverage,
@@ -2497,17 +2505,18 @@ export class AtlasStore {
         JSON.stringify(ownerContextNames),
         ...normalizedTerms,
         ...normalizedTerms,
-        ...patterns.flatMap((pattern) => [pattern, pattern]),
+        ...(terms.length > 0 ? [bareIdentifier ?? null] : []),
+        ...patterns.flatMap((pattern) => [pattern, pattern, pattern]),
         ...patterns,
         ...patterns,
         repoId,
         activeGenerationId,
         filePrefix ?? null,
         filePrefix ? `${filePrefix}%` : null,
-        ...patterns.flatMap((pattern) => [pattern, pattern, pattern, pattern]),
+        ...patterns.flatMap((pattern) => [pattern, pattern, pattern, pattern, pattern]),
         limit,
       ) as Array<{
-        document_id: string; file: string; symbol_name: string | null; qualified_name: string | null;
+        document_id: string; file: string; symbol_name: string | null; qualified_name: string | null; assigned_name: string | null;
         symbol_type: string | null; content: string; start_line: number | null; end_line: number | null;
         exact_name_match: number; name_coverage: number; file_coverage: number; content_coverage: number;
       }>;
@@ -2516,6 +2525,7 @@ export class AtlasStore {
         file: row.file,
         symbolName: row.symbol_name ?? undefined,
         qualifiedName: row.qualified_name ?? undefined,
+        ...(row.assigned_name === null ? {} : { assignedName: row.assigned_name }),
         symbolType: row.symbol_type ?? undefined,
         content: row.content,
         startLine: row.start_line ?? undefined,
