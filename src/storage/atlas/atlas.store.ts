@@ -3,6 +3,7 @@ import { decodeTerminalDependencies, type TerminalDependency } from "../../core/
 import { isScheduledMetadata, isPublishableScheduledDiagnostic, isScheduledCoverage } from "../../core/framework/framework-scheduled.js";
 import { decodeMessageIdentity, isMessageMetadata, isPublishableMessageDiagnostic, isMessageCoverage } from "../../core/framework/framework-message.js";
 import fs from "node:fs";
+import { buildVectorSidecar, searchVectorSidecar } from "./vector-sidecar.js";
 import path from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { pathToFileURL } from "node:url";
@@ -871,7 +872,8 @@ export class AtlasStore {
   private readonly database: DatabaseSync;
   private readonly readOnly: boolean;
 
-  constructor(databasePath = DEFAULT_ATLAS_DB_PATH, options: { readOnly?: boolean } = {}) {
+  constructor(private readonly databasePath = DEFAULT_ATLAS_DB_PATH, options: { readOnly?: boolean } = {}) {
+    this.databasePath = path.resolve(databasePath);
     this.readOnly = options.readOnly === true;
     if (!options.readOnly) ensureDatabaseDirectory(databasePath);
 
@@ -2331,6 +2333,7 @@ export class AtlasStore {
       const transactionCommitStartedAt = performance.now();
       this.database.exec("COMMIT;");
       const transactionCommitMs = performance.now() - transactionCommitStartedAt;
+      if (options.semanticEnabled) this.refreshSemanticSidecar(generation.repository_id, generationId);
       return {
         metadataFileStatesMs,
         generationPublishMs,
@@ -2623,6 +2626,10 @@ export class AtlasStore {
     return points;
   }
 
+  refreshSemanticSidecar(repoId: string, generationId: string): void {
+    if (!this.readOnly) buildVectorSidecar(this.database, this.databasePath, repoId, generationId);
+  }
+
   searchSemanticVectors(
     repoId: string,
     vector: number[],
@@ -2638,6 +2645,8 @@ export class AtlasStore {
       return [];
     }
 
+    const cached = searchVectorSidecar(this.database, this.databasePath, repoId, vector, queryNorm, limit);
+    if (cached !== undefined) return cached;
     const indexState = this.getRepositoryIndexState(repoId);
     const rows: Array<{ point_id: string; vector: Uint8Array; payload_json: string }> = indexState
       ? (indexState.activeGenerationId

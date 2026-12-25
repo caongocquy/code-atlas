@@ -709,3 +709,19 @@ Opt-in relation responses expose `output.resultCounts.beforeFilter` and
 pagination. `totalReturned` counts only `results` in the current page, including
 zero after full filtering. These counts are not repository-wide totals. Calls
 without response options retain the legacy handler contract.
+
+### Experimental opt-in vector sidecar
+
+For existing semantic indexes, set `CODEATLAS_VECTOR_SIDECAR=1` for both
+`code-atlas sync` (writer) and the CLI/MCP process (reader). This creates a
+verified packed vector file beside the local Atlas database after successful
+index publication. SQLite remains authoritative; absent, stale, unsupported,
+or damaged caches fall back to the ordinary vector search. No model or
+ranking changes, and no extra read-only connection or writes are introduced.
+This is disabled by default. Cache builds skip source snapshots over 256 MiB
+(including vector bytes and payload text) before loading rows. Turning it off
+does not remove existing local cache files or the additive invalidation metadata.
+Unreferenced `atlas.db.*.vectors`
+files can remain after an older writer invalidates a descriptor; do not remove
+files while indexing is running. The cache only covers supported SQL writers,
+not direct edits to database files or schema tampering.
