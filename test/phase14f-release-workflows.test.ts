@@ -208,14 +208,15 @@ test("release attachment uploads exactly eight verified files and rejects invali
   // Exercise the actual workflow shell; intercept only the GitHub CLI boundary.
   const gh = 'gh() { if [[ "$1 $2" == "release view" ]]; then return 0; fi; printf "%s\\n" "$@"; }';
   // Older macOS runners provide the equivalent Perl shasum, not GNU sha256sum.
-  const checksumTool = 'if ! command -v sha256sum >/dev/null 2>&1; then sha256sum() { shasum -a 256 "$@"; }; fi';
+  const checksumTool = 'rawSha256() { local executable; if executable=$(type -P sha256sum); then "$executable" "$@"; else shasum -a 256 "$@"; fi; }\nsha256sum() { rawSha256 "$@"; }';
   const targets = ["darwin-arm64", "darwin-x64", "linux-x64", "windows-x64"];
   const expected = targets.flatMap((target) => {
     const name = `code-atlas-${target}.${target.startsWith("windows") ? "zip" : "tar.gz"}`;
     return [`release-assets/${target}/${name}`, `release-assets/${target}/${name}.sha256`];
   });
   const cases = [
-    "flat mixed artifacts", "valid", "extra target", "hidden extra file", "missing archive", "wrong checksum", "wrong name", "hash tool failure",
+    "flat mixed artifacts", "valid", "binary hash output", "text hash output", "CRLF hash output", "extra target", "hidden extra file", "missing archive", "wrong checksum", "wrong name", "hash tool failure",
+    "noncanonical hash tool output", "extra hash tool line", "binary sidecar marker", "CRLF sidecar", "wrong sidecar basename", "extra checksum line",
   ];
   for (const scenario of cases) {
     const cwd = mkdtempSync(path.join(tmpdir(), "atlas-release-assets-"));
@@ -240,16 +241,27 @@ test("release attachment uploads exactly eight verified files and rejects invali
       if (scenario === "missing archive") rmSync(first);
       if (scenario === "wrong checksum") writeFileSync(first, "corrupted");
       if (scenario === "wrong name") renameSync(first, `${first}.wrong`);
+      const firstSidecar = path.join(cwd, expected[1]!);
+      if (scenario === "binary sidecar marker") writeFileSync(firstSidecar, readFileSync(firstSidecar, "utf8").replace("  ", " *"));
+      if (scenario === "CRLF sidecar") writeFileSync(firstSidecar, readFileSync(firstSidecar, "utf8").replace("\n", "\r\n"));
+      if (scenario === "wrong sidecar basename") writeFileSync(firstSidecar, readFileSync(firstSidecar, "utf8").replace(path.basename(first), `../${path.basename(first)}`));
+      if (scenario === "extra checksum line") writeFileSync(firstSidecar, readFileSync(firstSidecar, "utf8").repeat(2));
       if (scenario === "hash tool failure") {
         for (const file of expected.filter((file) => file.endsWith(".sha256"))) writeFileSync(path.join(cwd, file), "");
       }
-      const hashFailure = scenario === "hash tool failure" ? "sha256sum() { return 1; }\n" : "";
-      const result = spawnSync("bash", ["-c", gh + "\n" + checksumTool + "\n" + hashFailure + script], {
+      const toolOutput = scenario === "hash tool failure" ? "sha256sum() { return 1; }\n"
+        : scenario === "binary hash output" ? 'sha256sum() { rawSha256 -b "$@"; }\n'
+        : scenario === "text hash output" ? 'sha256sum() { local value; value=$(rawSha256 -b "$@") || return; printf "%s  %s\\n" "${value%% *}" "${@: -1}"; }\n'
+        : scenario === "CRLF hash output" ? 'sha256sum() { local value; value=$(rawSha256 "$@") || return; printf "%s\\r\\n" "$value"; }\n'
+        : scenario === "noncanonical hash tool output" ? 'sha256sum() { local value; value=$(rawSha256 "$@") || return; printf "%s  wrong-name\\n" "${value%% *}"; }\n'
+        : scenario === "extra hash tool line" ? 'sha256sum() { rawSha256 "$@" || return; printf "unexpected\\n"; }\n'
+        : "";
+      const result = spawnSync("bash", ["-c", gh + "\n" + checksumTool + "\n" + toolOutput + script], {
         cwd, encoding: "utf8", timeout: 10_000, env: { ...process.env, TAG: "v1.8.0", GH_REPO: "fixture/repo" },
       });
       assert.ifError(result.error);
-      if (scenario === "valid") {
-        assert.equal(result.status, 0, result.stderr);
+      if (["valid", "binary hash output", "text hash output", "CRLF hash output"].includes(scenario)) {
+        assert.equal(result.status, 0, `${scenario}: ${result.stderr}`);
         assert.deepEqual(result.stdout.trim().split(/\r?\n/), [
           "release", "upload", "v1.8.0", ...expected, "--repo", "fixture/repo", "--clobber",
         ]);

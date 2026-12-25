@@ -308,8 +308,17 @@ jobs:
               echo "Unexpected portable artifact contents: $target" >&2
               exit 1
             }
-            if ! checksum=$(cd "$dir" && sha256sum "$name") ||
-               ! printf '%s\n' "$checksum" | cmp -s - "$dir/$name.sha256"; then
+            if ! checksum=$(cd "$dir" && sha256sum -b "$name"); then
+              echo "Portable artifact checksum failed: $target" >&2
+              exit 1
+            fi
+            # Hash-tool output may use a binary marker or CRLF. The Node producer
+            # always writes the canonical two-space, LF-terminated sidecar.
+            checksum=${checksum%$'\r'}
+            digest=${checksum%% *}
+            if [[ ! "$digest" =~ ^[0-9a-f]{64}$ ||
+                  ( "$checksum" != "$digest  $name" && "$checksum" != "$digest *$name" ) ]] ||
+               ! printf '%s  %s\n' "$digest" "$name" | cmp -s - "$dir/$name.sha256"; then
               echo "Portable artifact checksum mismatch: $target" >&2
               exit 1
             fi
