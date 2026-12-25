@@ -318,6 +318,7 @@ function createCurrentSchema(database: DatabaseSync): void {
       content TEXT NOT NULL,
       start_line INTEGER,
       end_line INTEGER,
+      assigned_name TEXT,
       PRIMARY KEY (repository_id, generation_id, document_id),
       FOREIGN KEY (generation_id) REFERENCES index_generations(id) ON DELETE CASCADE
     );
@@ -476,6 +477,14 @@ function rebuildFileCapabilityStateForReranker(database: DatabaseSync): void {
   `);
 }
 
+// Additive nullable column: older schema-3 writers use explicit column lists.
+function ensureAssignedNameColumn(database: DatabaseSync): void {
+  const columns = database.prepare("PRAGMA table_info(generation_lexical_documents)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "assigned_name")) {
+    database.exec("ALTER TABLE generation_lexical_documents ADD COLUMN assigned_name TEXT");
+  }
+}
+
 export function initializeAtlasSchema(database: DatabaseSync): void {
   database.exec("BEGIN IMMEDIATE;");
   let transactionStarted = true;
@@ -506,6 +515,7 @@ export function initializeAtlasSchema(database: DatabaseSync): void {
     }
 
     createCurrentSchema(database);
+    ensureAssignedNameColumn(database);
     database.exec("COMMIT;");
     transactionStarted = false;
   } catch (error) {
@@ -543,6 +553,7 @@ export function migrateAtlasSchema(database: DatabaseSync): void {
   database.exec("BEGIN IMMEDIATE;");
   try {
     createCurrentSchema(database);
+    ensureAssignedNameColumn(database);
 
     const legacyColumns = [
       ["file_capability_state", "file_hash TEXT"],

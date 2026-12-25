@@ -580,6 +580,7 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
         if (kind) await acquireFrameworkConfig(repoPath, relativePath, kind, contentHash, undefined, mappedConfigPaths.get(relativePath));
       }
       if (JSON.stringify(await acquireNextAppRootMap(repoPath,changes.fileHashes))!==JSON.stringify(mappedConfigInput)||JSON.stringify(await captureMappedNextRouteInventory(repoPath,mappedConfigInput))!==JSON.stringify(mappedInventory)) throw new SourceRaceError("mapped Next route inventory");
+      if (activeSemanticEnabled) store.refreshSemanticSidecar(repoId, activeGenerationId!);
       const graph = activeGraph;
       const plan = planInvalidation({ repositoryFiles: sourcePaths, currentFiles: new Map(sourcePaths.map((file) => [file, {
         contentHash: changes.fileHashes.get(file)!, language: getLanguageAdapter(file)!.language,
