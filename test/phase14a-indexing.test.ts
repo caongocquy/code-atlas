@@ -465,6 +465,51 @@ test("an empty repository publishes a valid zero-symbol generation", async () =>
   }
 });
 
+test("parser identity mismatch marks unchanged active index stale until explicit sync", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "ca07-parser-status-"));
+  const fixtures = semanticFixtures();
+  const adapter = getLanguageAdapter("entry.js")!;
+  const original = adapter.metadata.grammarVersion;
+  const repoId = getRepositoryIdentity(root).id;
+  const generation = () => {
+    const store = new AtlasStore(path.join(root, ".codeatlas", "atlas.db"), { readOnly: true });
+    try { return store.getActiveGenerationId(repoId); } finally { store.close(); }
+  };
+  try {
+    await writeFile(path.join(root, "other.ts"), "export function other() { return 2; }\n");
+    adapter.metadata.grammarVersion = "0.25.0+codeatlas.jsx-reserved.1";
+    assert.equal((await indexRepository(root, { skipGit: true, includeSemantic: true, semanticProviders: fixtures })).kind, "published");
+    adapter.metadata.grammarVersion = original;
+    assert.equal((await getRepositoryStatusReadOnly(root, fixtures)).indexState, "current");
+    adapter.metadata.grammarVersion = "0.25.0+codeatlas.jsx-reserved.1";
+    await writeFile(path.join(root, "entry.js"), "export function entry() { return 1; }\n");
+    assert.equal((await syncRepository(root, { skipGit: true, includeSemantic: true, semanticProviders: fixtures })).kind, "published");
+    assert.equal((await getRepositoryStatusReadOnly(root, fixtures)).indexState, "current");
+    const before = generation();
+    adapter.metadata.grammarVersion = original;
+    const stale = await getRepositoryStatusReadOnly(root, fixtures);
+    assert.equal(stale.indexState, "stale");
+    assert.equal(stale.capabilities.graph.state, "stale");
+    assert.equal(stale.capabilities.lexical.state, "stale");
+    assert.equal(stale.capabilities.semantic.state, "stale");
+    assert.equal(stale.graph.status, "stale");
+    assert.equal(stale.graph.needsRebuild, true);
+    assert.equal(stale.vector.status, "stale");
+    assert.equal(stale.vector.needsSync, true);
+    assert.equal(generation(), before);
+    assert.equal((await syncRepository(root, { skipGit: true, includeSemantic: true, semanticProviders: fixtures })).kind, "published");
+    const current = await getRepositoryStatusReadOnly(root, fixtures);
+    assert.equal(current.indexState, "current");
+    assert.equal(current.capabilities.semantic.state, "ready");
+    assert.equal(current.graph.needsRebuild, false);
+    assert.equal(current.vector.needsSync, false);
+    assert.notEqual(generation(), before);
+  } finally {
+    adapter.metadata.grammarVersion = original;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("parser identity change refreshes only affected derived files and retains disabled semantic rows as stale", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "ca07-parser-identity-"));
   const fixtures = semanticFixtures();
