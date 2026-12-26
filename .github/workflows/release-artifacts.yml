@@ -277,7 +277,8 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           path: release-assets
-          merge-multiple: true
+          pattern: '{darwin-arm64,darwin-x64,linux-x64,windows-x64}'
+          merge-multiple: false
 
       - name: Wait for release and upload assets
         env:
@@ -287,6 +288,43 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Keep platform artifact directories separate from parser build artifacts.
+          shopt -s nullglob dotglob
+          dirs=(release-assets/*)
+          [[ -d release-assets && ! -L release-assets && ${#dirs[@]} -eq 4 ]] || {
+            echo "Expected exactly four portable artifact directories" >&2
+            exit 1
+          }
+          assets=()
+          for target in darwin-arm64 darwin-x64 linux-x64 windows-x64; do
+            dir="release-assets/$target"
+            ext=tar.gz
+            [[ "$target" != windows-x64 ]] || ext=zip
+            name="code-atlas-$target.$ext"
+            files=("$dir"/*)
+            [[ -d "$dir" && ! -L "$dir" && ${#files[@]} -eq 2 &&
+               -f "$dir/$name" && ! -L "$dir/$name" &&
+               -f "$dir/$name.sha256" && ! -L "$dir/$name.sha256" ]] || {
+              echo "Unexpected portable artifact contents: $target" >&2
+              exit 1
+            }
+            if ! checksum=$(cd "$dir" && sha256sum -b "$name"); then
+              echo "Portable artifact checksum failed: $target" >&2
+              exit 1
+            fi
+            # Hash-tool output may use a binary marker or CRLF. The Node producer
+            # always writes the canonical two-space, LF-terminated sidecar.
+            checksum=${checksum%$'\r'}
+            digest=${checksum%% *}
+            if [[ ! "$digest" =~ ^[0-9a-f]{64}$ ||
+                  ( "$checksum" != "$digest  $name" && "$checksum" != "$digest *$name" ) ]] ||
+               ! printf '%s  %s\n' "$digest" "$name" | cmp -s - "$dir/$name.sha256"; then
+              echo "Portable artifact checksum mismatch: $target" >&2
+              exit 1
+            fi
+            assets+=("$dir/$name" "$dir/$name.sha256")
+          done
+
           found=0
           for attempt in {1..120}; do
             if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
@@ -300,4 +338,4 @@ jobs:
             echo "GitHub Release $TAG was not created in time" >&2
             exit 1
           }
-          gh release upload "$TAG" release-assets/* --repo "$GH_REPO" --clobber
+          gh release upload "$TAG" "${assets[@]}" --repo "$GH_REPO" --clobber
