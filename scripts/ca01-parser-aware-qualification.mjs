@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
-import { pathToFileURL } from 'node:url';
+import { URL, pathToFileURL } from 'node:url';
 import { compareReports } from './compare-ca01-tests.mjs';
 import { auditTestIdentityDrift } from './ca01-test-identity-audit.mjs';
 import { selectReviewedLocationPairs } from './ca01-reviewed-location-pairs.mjs';

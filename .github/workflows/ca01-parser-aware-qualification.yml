@@ -43,7 +43,7 @@ jobs:
           changed="$(git diff --name-only "$CA01_PA_CANDIDATE" HEAD)"
           while IFS= read -r file; do
             case "$file" in
-              .github/workflows/ca01-parser-aware-qualification.yml|.github/workflows/tree-sitter-installation.yml|scripts/ca01-parser-aware-qualification.mjs|test/ca01-parser-aware-qualification.test.mjs|test/fixtures/ca01-parser-aware-v1.json|docs/ca01-parser-aware-qualification.md) ;;
+              .github/workflows/ca01-parser-aware-qualification.yml|.github/workflows/tree-sitter-installation.yml|scripts/ca01-parser-aware-qualification.mjs|test/ca01-parser-aware-qualification.test.mjs|test/v170-native-qualification-workflow.test.mjs|test/fixtures/ca01-parser-aware-v1.json|docs/ca01-parser-aware-qualification.md) ;;
               *) echo "Unreviewed change after pinned candidate: $file" >&2; exit 1 ;;
             esac
           done <<< "$changed"

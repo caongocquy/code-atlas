@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
+import { URL } from 'node:url';
 import { qualifyReports, verifyRoleManifests, verifySourceBindings, verifyProcess, verifyInventory } from '../scripts/ca01-parser-aware-qualification.mjs';
 const policy = JSON.parse(readFileSync(new URL('./fixtures/ca01-parser-aware-v1.json', import.meta.url)));
 const none = {$type:'undefined'};

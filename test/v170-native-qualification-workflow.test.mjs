@@ -97,7 +97,10 @@ test("raw Git blob restoration repairs CRLF in every byte-pinned input", async (
 });
 
 test("Windows Node 24 observed digest is the pinned lockfile converted from LF to CRLF", () => {
-  const lockfile = execFileSync("git", ["show", "HEAD:pnpm-lock.yaml"], { cwd: process.cwd() });
+  const contract = JSON.parse(readFileSync(new URL("../scripts/ca01-v170-common-harness.json", import.meta.url), "utf8"));
+  assert.ok(workflow.includes(`CA01_CANDIDATE_SHA: ${contract.candidate.commit}`));
+  // This checks the historical candidate lockfile, not the evolving PR checkout.
+  const lockfile = execFileSync("git", ["show", `${contract.candidate.commit}:pnpm-lock.yaml`], { cwd: process.cwd() });
   const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
   const lf = lockfile.toString("utf8");
   assert.equal(sha256(lockfile), "e86976bc8b04aac60d1645b24d076b627e43cd15b3bf605e4bac09b490c4505b");
