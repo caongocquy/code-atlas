@@ -1,0 +1,232 @@
+name: CA-01 parser-aware proposed-target qualification (non-release)
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ca01-parser-aware-qualification.yml'
+      - 'scripts/ca01-parser-aware-qualification.mjs'
+      - 'test/ca01-parser-aware-qualification.test.mjs'
+      - 'test/fixtures/ca01-parser-aware-v1.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CA01_PA_BASELINE: f964edad4bec4b6eee8c6979c47c89f5a4ca8f92
+  CA01_PA_CANDIDATE: 743fe5299d40de8b2f649c1c947f292e58fd3a77
+  CODE_ATLAS_EVAL_OFFLINE: '1'
+
+jobs:
+  preflight:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.3'
+      - name: Require exact proposed target and control-only delta
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse refs/remotes/origin/master)" = "$CA01_PA_BASELINE"
+          if [[ -n "$PR_BASE" ]]; then test "$PR_BASE" = "$CA01_PA_BASELINE"; fi
+          git merge-base --is-ancestor "$CA01_PA_BASELINE" "$CA01_PA_CANDIDATE"
+          git merge-base --is-ancestor "$CA01_PA_CANDIDATE" HEAD
+          changed="$(git diff --name-only "$CA01_PA_CANDIDATE" HEAD)"
+          while IFS= read -r file; do
+            case "$file" in
+              .github/workflows/ca01-parser-aware-qualification.yml|.github/workflows/tree-sitter-installation.yml|scripts/ca01-parser-aware-qualification.mjs|test/ca01-parser-aware-qualification.test.mjs|test/fixtures/ca01-parser-aware-v1.json|docs/ca01-parser-aware-qualification.md) ;;
+              *) echo "Unreviewed change after pinned candidate: $file" >&2; exit 1 ;;
+            esac
+          done <<< "$changed"
+          node --test test/ca01-parser-aware-qualification.test.mjs
+
+  baseline-native:
+    needs: preflight
+    uses: ./.github/workflows/tree-sitter-installation.yml
+    with:
+      ref: f964edad4bec4b6eee8c6979c47c89f5a4ca8f92
+      assemble_only: true
+      artifact_prefix: ca01-pa-baseline-
+
+  candidate-native:
+    needs: preflight
+    uses: ./.github/workflows/tree-sitter-installation.yml
+    with:
+      ref: 743fe5299d40de8b2f649c1c947f292e58fd3a77
+      assemble_only: true
+      artifact_prefix: ca01-pa-candidate-
+
+  qualify:
+    name: Parser-aware ${{ matrix.target.platform }}-${{ matrix.target.arch }} Node ${{ matrix.node }}
+    needs: [baseline-native, candidate-native]
+    runs-on: ${{ matrix.target.runner }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - runner: macos-15
+            platform: darwin
+            arch: arm64
+          - runner: macos-15-intel
+            platform: darwin
+            arch: x64
+          - runner: ubuntu-22.04
+            platform: linux
+            arch: x64
+          - runner: windows-2022
+            platform: win32
+            arch: x64
+        node: ['22.23.3', '24.21.0']
+    steps:
+      - name: Preserve committed fixture bytes before checkout
+        shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: control
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f964edad4bec4b6eee8c6979c47c89f5a4ca8f92
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 743fe5299d40de8b2f649c1c947f292e58fd3a77
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: ca01-pa-baseline-code-atlas-parser-consumer-package
+          path: baseline-package
+      - uses: actions/download-artifact@v4
+        with:
+          name: ca01-pa-candidate-code-atlas-parser-consumer-package
+          path: candidate-package
+      - name: Verify separate role-specific parser payloads before installing
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .evidence
+          for role in baseline candidate; do
+            package=$(find "$role-package" -type f -name '*.tgz' -print)
+            test -n "$package"
+            test "$(printf '%s\n' "$package" | wc -l | tr -d '[:space:]')" -eq 1
+            mkdir -p "$role/vendor"
+            tar -xzf "$package" --strip-components=2 -C "$role/vendor" package/vendor/parsers
+          done
+          node control/scripts/ca01-parser-aware-qualification.mjs verify \
+            "$(node -p 'require("node:path").resolve("baseline")')" \
+            "$(node -p 'require("node:path").resolve("candidate")')" \
+            "$(node -p 'require("node:path").resolve(".evidence")')"
+      - name: Install frozen dependencies and build both exact sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack prepare pnpm@11.22.0 --activate
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            pnpm config set --location=global packageImportMethod copy
+            test "$(pnpm config get packageImportMethod)" = "copy"
+          fi
+          install_locked() {
+            local attempt
+            for attempt in 1 2 3; do
+              if pnpm install --frozen-lockfile; then return 0; fi
+              if [[ "$attempt" -eq 3 ]]; then return 1; fi
+              sleep "$((attempt * 10))"
+            done
+          }
+          for role in baseline candidate; do
+            (cd "$role" && install_locked && pnpm build && pnpm exec tsc --noEmit && pnpm lint)
+          done
+      - name: Require focused CA-01 contracts for both revisions
+        shell: bash
+        run: |
+          set -euo pipefail
+          for role in baseline candidate; do
+            (cd "$role" && node --import tsx/esm --test test/ca01-mcp-response.test.ts test/ca01-response-budget.test.ts test/ca01-mcp-stdio.test.ts test/ca01-qualification.test.ts test/ca01-ci-regression.test.ts test/ca01-reviewed-identity-migration.test.ts test/ca01-reviewed-location-pairs.test.ts test/ca01-reviewed-source-pairs.test.ts test/phase14g-mcp-response-efficiency.test.ts test/phase15e-mcp-metadata.test.ts) > ".evidence/$role-focused.tap" 2>&1
+          done
+      - name: Capture both exact full suites using frozen recorder
+        id: suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          output_root="$(node -p 'require("node:path").resolve(".evidence")')"
+          for role in baseline candidate; do
+            (
+              cd "$role"
+              mkdir -p node_modules/.bin
+              chmod +x dist/cli.js
+              if [[ "$RUNNER_OS" == "Windows" ]]; then
+                printf '%s\r\n' '@echo off' 'node "%~dp0..\..\dist\cli.js" %*' > node_modules/.bin/code-atlas.cmd
+                export CODE_ATLAS_CLI="$(node -p 'require("node:path").resolve("node_modules/.bin/code-atlas.cmd")')"
+              else
+                ln -sf "$PWD/dist/cli.js" node_modules/.bin/code-atlas
+                export CODE_ATLAS_CLI="$(node -p 'require("node:path").resolve("node_modules/.bin/code-atlas")')"
+              fi
+              export PATH="$PWD/node_modules/.bin:$PATH"
+              node scripts/run-ca01-suite.mjs "$output_root/$role"
+            )
+          done
+      - name: Preserve raw comparator and require exact reviewed location migration
+        if: ${{ always() && !cancelled() && steps.suites.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="$(node -p 'require("node:path").resolve("baseline")')"
+          candidate="$(node -p 'require("node:path").resolve("candidate")')"
+          evidence="$(node -p 'require("node:path").resolve(".evidence")')"
+          temp="$(node -p 'require("node:os").tmpdir()')"
+          raw_status=0
+          node baseline/scripts/compare-ca01-tests.mjs "$evidence/baseline" "$evidence/candidate" "$evidence/comparison.json" "$base" "$candidate" "$temp" || raw_status=$?
+          printf '%s\n' "$raw_status" > .evidence/raw-comparator.exit
+          test "$raw_status" -eq 1
+          test -s .evidence/comparison.json
+          node control/scripts/ca01-parser-aware-qualification.mjs compare "$base" "$candidate" "$evidence" 'v${{ matrix.node }}' '${{ matrix.target.platform }}' '${{ matrix.target.arch }}'
+      - name: Require exact packed candidate MCP contract
+        if: ${{ always() && !cancelled() && steps.suites.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          package=$(find candidate-package -type f -name '*.tgz' -print)
+          test -n "$package"
+          test "$(printf '%s\n' "$package" | wc -l | tr -d '[:space:]')" -eq 1
+          mkdir -p consumer
+          printf '{"name":"ca01-parser-aware-consumer","private":true}\n' > consumer/package.json
+          npm install --prefix consumer --ignore-scripts --no-audit --no-fund "$(node -p 'require("node:path").resolve(process.argv[1])' "$package")" > .evidence/consumer-install.log 2>&1
+          node candidate/scripts/ca01-packed-mcp-smoke.mjs consumer .evidence/packed-mcp.json
+      - name: Record independent status without release authorization
+        if: always()
+        shell: bash
+        run: |
+          echo 'Historical CA-01 and historical legacy parity: unchanged; not qualified by this workflow.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'This cell tests exact parser-aware proposed target only. Release authorization: false.' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca01-parser-aware-${{ matrix.target.platform }}-${{ matrix.target.arch }}-node${{ matrix.node }}
+          path: .evidence/
+          if-no-files-found: error
+          include-hidden-files: true
+
+  summary:
+    needs: qualify
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Record successful proposed-target cells independently
+        run: echo 'All eight parser-aware cells passed. Historical CA-01 qualification unchanged; no merge or release authorization.' >> "$GITHUB_STEP_SUMMARY"

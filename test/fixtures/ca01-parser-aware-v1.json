@@ -1,0 +1,154 @@
+{
+  "baseline": "f964edad4bec4b6eee8c6979c47c89f5a4ca8f92",
+  "candidate": "743fe5299d40de8b2f649c1c947f292e58fd3a77",
+  "baselineTree": "ad2bb18d0d64de126b8c4b306589d7afcae66e99",
+  "candidateTree": "233532e54bbd924ef06c3f392ec0aba98cbd86af",
+  "sources": [
+    {
+      "file": "test/ca03-jsx-reserved-keywords.test.ts",
+      "baselineBlob": "193677ae7ed051b6e7808cf12e9f9e5bfd95dc6b",
+      "candidateBlob": "a4873ff57b65eacc160fc9b299349e2455253583",
+      "pairCount": 4,
+      "pairSha256": "cc7ce77d72645334151ef0d1e7788c504cfea62b2736dc1d17a2ff199da2175d"
+    },
+    {
+      "file": "test/phase14a-indexing.test.ts",
+      "baselineBlob": "20ea2564437fdf502ae86c827e976558b443dbee",
+      "candidateBlob": "7e24c8df2efb3547eabcf9c81428fe49a04f9950",
+      "pairCount": 4,
+      "pairSha256": "3eaff76adb818e042709cbaf6f33c72dfaa0891f76ba6ce8d5d7bc1432179d46"
+    }
+  ],
+  "pairs": [
+    {
+      "before": {
+        "file": "test/ca03-jsx-reserved-keywords.test.ts",
+        "line": 1,
+        "column": 1936,
+        "nesting": 0,
+        "name": "invalid JavaScript remains invalid: const view = <div class= />;"
+      },
+      "after": {
+        "file": "test/ca03-jsx-reserved-keywords.test.ts",
+        "line": 1,
+        "column": 1942,
+        "nesting": 0,
+        "name": "invalid JavaScript remains invalid: const view = <div class= />;"
+      }
+    },
+    {
+      "before": {
+        "file": "test/ca03-jsx-reserved-keywords.test.ts",
+        "line": 1,
+        "column": 1936,
+        "nesting": 0,
+        "name": "invalid JavaScript remains invalid: const count: number = 1; const view = <div class=\"foo\" />;"
+      },
+      "after": {
+        "file": "test/ca03-jsx-reserved-keywords.test.ts",
+        "line": 1,
+        "column": 1942,
+        "nesting": 0,
+        "name": "invalid JavaScript remains invalid: const count: number = 1; const view = <div class=\"foo\" />;"
+      }
+    },
+    {
+      "before": {
+        "file": "test/ca03-jsx-reserved-keywords.test.ts",
+        "line": 1,
+        "column": 1936,
+        "nesting": 0,
+        "name": "invalid JavaScript remains invalid: const class = 1;"
+      },
+      "after": {
+        "file": "test/ca03-jsx-reserved-keywords.test.ts",
+        "line": 1,
+        "column": 1942,
+        "nesting": 0,
+        "name": "invalid JavaScript remains invalid: const class = 1;"
+      }
+    },
+    {
+      "before": {
+        "file": "test/ca03-jsx-reserved-keywords.test.ts",
+        "line": 1,
+        "column": 2107,
+        "nesting": 0,
+        "name": "React JSX reserved attribute publishes cold and incremental generations while malformed JSX stays fail-closed"
+      },
+      "after": {
+        "file": "test/ca03-jsx-reserved-keywords.test.ts",
+        "line": 1,
+        "column": 2113,
+        "nesting": 0,
+        "name": "React JSX reserved attribute publishes cold and incremental generations while malformed JSX stays fail-closed"
+      }
+    },
+    {
+      "before": {
+        "file": "test/phase14a-indexing.test.ts",
+        "line": 1,
+        "column": 1711,
+        "nesting": 0,
+        "name": "index publishes one typed generation and unchanged sync reuses it"
+      },
+      "after": {
+        "file": "test/phase14a-indexing.test.ts",
+        "line": 1,
+        "column": 1781,
+        "nesting": 0,
+        "name": "index publishes one typed generation and unchanged sync reuses it"
+      }
+    },
+    {
+      "before": {
+        "file": "test/phase14a-indexing.test.ts",
+        "line": 1,
+        "column": 3194,
+        "nesting": 0,
+        "name": "index work counters observe importer invalidation and uncertain resolution fallback"
+      },
+      "after": {
+        "file": "test/phase14a-indexing.test.ts",
+        "line": 1,
+        "column": 3264,
+        "nesting": 0,
+        "name": "index work counters observe importer invalidation and uncertain resolution fallback"
+      }
+    },
+    {
+      "before": {
+        "file": "test/phase14a-indexing.test.ts",
+        "line": 1,
+        "column": 4177,
+        "nesting": 0,
+        "name": "version domains drive parsing and resolution counters independently"
+      },
+      "after": {
+        "file": "test/phase14a-indexing.test.ts",
+        "line": 1,
+        "column": 4247,
+        "nesting": 0,
+        "name": "version domains drive parsing and resolution counters independently"
+      }
+    },
+    {
+      "before": {
+        "file": "test/phase14a-indexing.test.ts",
+        "line": 1,
+        "column": 5348,
+        "nesting": 0,
+        "name": "index work counters are deterministic for a cold, unchanged, modified, and renamed fixture"
+      },
+      "after": {
+        "file": "test/phase14a-indexing.test.ts",
+        "line": 1,
+        "column": 5418,
+        "nesting": 0,
+        "name": "index work counters are deterministic for a cold, unchanged, modified, and renamed fixture"
+      }
+    }
+  ],
+  "oldPatch": "7e692dd903db5373dc79f2db914faac69f45cbfc44c968563fd6cdc481b874f5",
+  "newPatch": "d0292f1a852d1a9449decccbefe2974d7f844e0d9e1e688523122f2d2677c388"
+}
