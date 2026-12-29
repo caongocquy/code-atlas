@@ -4,7 +4,22 @@ All notable changes to CodeAtlas are documented here.
 
 ## [Unreleased]
 
-## [1.8.0] - Unreleased
+## [1.9.0] - Unreleased
+
+### Added
+
+- Discover statically proven JavaScript assigned callable names in lexical search, without changing canonical symbol identities or embedding content. Existing indexes refresh their lexical projection on sync. (#67)
+- Add an experimental, opt-in packed semantic vector sidecar (`CODEATLAS_VECTOR_SIDECAR=1`). SQLite remains authoritative; missing, stale, unsupported, or damaged sidecars fall back to existing vector search. Default model, ranking, and storage behavior are unchanged. (#67)
+
+### Fixed
+
+- Correct scoped JavaScript automatic semicolon insertion for bare declarations followed by supported newline expression statements, including array literals, parenthesized expressions, and regex literals. Parser identity changes mark affected JavaScript indexes stale and refresh derived evidence on sync; unchanged languages retain their evidence. This is a targeted parser correction, not universal ASI coverage. (#68)
+
+### Distribution
+
+- Attach only four verified portable platform archives and their SHA-256 checksums to GitHub Releases. (#66)
+
+## [1.8.0] - 2026-12-24
 
 ### Added
 
