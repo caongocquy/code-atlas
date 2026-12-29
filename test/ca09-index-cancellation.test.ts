@@ -14,6 +14,18 @@ import { AtlasStore } from "../src/storage/atlas/atlas.store.js";
 import { getRepositoryIdentity } from "../src/core/repository/repository-identity.js";
 
 const cliPath=path.resolve("src/cli.ts");
+const windowsConsoleHelper=path.resolve("test/helpers/windows-console-child.py");
+function launchCancellationCli(root:string,args:string[],interactive=false){
+  const env={...process.env,HOME:root,CODEX_HOME:path.join(root,".codex-home"),XDG_CONFIG_HOME:path.join(root,".xdg"),NO_COLOR:"1",CI:interactive?"false":"true",CODE_ATLAS_EVAL_OFFLINE:"1"};
+  const cliArgs=["--import",tsxLoader,cliPath,...args];
+  if(process.platform==="win32"){
+    const child=spawn("python",[windowsConsoleHelper,interactive?"terminal":"pipe",process.execPath,...cliArgs],{cwd:root,env,stdio:["pipe","pipe","pipe"]});
+    child.stdin.on("error",()=>{/* The child may already have completed; exit and evidence still gate the test. */});
+    return {proc:child,interrupt:()=>{child.stdin.write("\x03")}};
+  }
+  const child=spawn(process.execPath,cliArgs,{cwd:root,env,stdio:["ignore","pipe","pipe"]});
+  return {proc:child,interrupt:()=>{child.kill("SIGINT")}};
+}
 const tsxLoader=pathToFileURL(createRequire(import.meta.url).resolve("tsx/esm")).href;
 
 test("phase start and final counts survive the progress throttle without per-update spam", async () => {
@@ -54,15 +66,15 @@ function committedCount(root:string) {
   try{return Number(db.prepare("SELECT count(*) AS n FROM index_generations WHERE status='committed'").get()?.n);}
   finally{db.close();}
 }
-async function signalAtResolver(root:string,args:string[]){
+async function signalAtResolver(root:string,args:string[],interactive=false){
   return await new Promise<{code:number|null;signal:NodeJS.Signals|null;output:string;sent:boolean;latencyMs:number}>( (resolve,reject)=>{
-    const proc=spawn(process.execPath,["--import",tsxLoader,cliPath,...args],{cwd:root,env:{...process.env,HOME:root,CODEX_HOME:path.join(root,".codex-home"),XDG_CONFIG_HOME:path.join(root,".xdg"),NO_COLOR:"1",CI:"true",CODE_ATLAS_EVAL_OFFLINE:"1"},stdio:["ignore","pipe","pipe"]});
+    const {proc,interrupt}=launchCancellationCli(root,args,interactive);
     let output="",sent=false,sentAt=0;
     const capture=(chunk:Buffer)=>{
       output+=chunk.toString();
       const match=output.match(/Resolving language relationships[^\r\n]*\b([1-9]\d*)\/(\d+)\b/);
       if(!sent&&match&&Number(match[1])<Number(match[2])){
-        sent=true;sentAt=performance.now();proc.kill("SIGINT");
+        sent=true;sentAt=performance.now();interrupt();
       }
     };
     proc.stdout.on("data",capture);proc.stderr.on("data",capture);
@@ -71,8 +83,7 @@ async function signalAtResolver(root:string,args:string[]){
     proc.once("close",(code,signal)=>{clearTimeout(timer);resolve({code,signal,output,sent,latencyMs:sentAt?performance.now()-sentAt:0})});
   });
 }
-const posixOnly={skip:process.platform==="win32"?"Node child.kill(SIGINT) on Windows is not a real console Ctrl+C":false};
-test("actual init SIGINT during resolver exits 130 once, publishes nothing, and releases writer lock",posixOnly,async(t)=>{
+test("actual init SIGINT during resolver exits 130 once, publishes nothing, and releases writer lock",async(t)=>{
   const root=await fixture();
   try{
     const result=await signalAtResolver(root,["init","--no-guidance","--agent","codex"]);
@@ -97,7 +108,7 @@ test("actual init SIGINT during resolver exits 130 once, publishes nothing, and 
     assert.ok(snapshot(root).active);
   }finally{await rm(root,{recursive:true,force:true});}
 });
-test("actual sync SIGINT during resolver preserves exact last-good generation and permits retry",posixOnly,async(t)=>{
+test("actual sync SIGINT during resolver preserves exact last-good generation and permits retry",async(t)=>{
   const root=await fixture();
   try{
     assert.equal((await indexRepository(root,{skipGit:true})).kind,"published");
@@ -129,17 +140,28 @@ test("pre-aborted core request fails as cancelled without publishing, and leaves
   }finally{await rm(root,{recursive:true,force:true});}
 });
 
-test("real terminal Ctrl+C byte during interactive init is cooperative instead of Clack raw-mode exit", {skip:process.platform!=="linux"?"controlling PTY regression is Linux-specific":false},async(t)=>{
+test("real terminal Ctrl+C byte during interactive init is cooperative instead of Clack raw-mode exit",async(t)=>{
   const root=await fixture(100);
   try{
+    if(process.platform==="win32"){
+      const result=await signalAtResolver(root,["init","--no-guidance","--agent","codex"],true);
+      assert.equal(result.sent,true,result.output.slice(-2000));
+      assert.equal(result.code,130,result.output.slice(-2000));
+      assert.equal(result.signal,null);
+      t.diagnostic(`Windows ConPTY ETX-to-exit ms: ${result.latencyMs.toFixed(1)}`);
+      assert.ok(result.latencyMs<5000,`ConPTY cancellation took ${result.latencyMs}ms`);
+      assert.equal((result.output.match(/\bcancel(?:led|ed)\b/gi)??[]).length,1,result.output.slice(-2000));
+      assert.equal(snapshot(root).active,undefined);
+      assert.equal(committedCount(root),0);
+      const release=await acquireIndexWriterLock(root);await release();
+      return;
+    }
     const script=[
-      "import fcntl,json,os,pty,re,select,struct,subprocess,sys,termios,time",
-      "master,slave=pty.openpty()",
-      "fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack('HHHH',24,100,0,0))",
-      "def setup():",
-      " os.setsid(); fcntl.ioctl(slave,termios.TIOCSCTTY,0); os.tcsetpgrp(slave,os.getpgrp())",
-      "child=subprocess.Popen(sys.argv[1:],stdin=slave,stdout=slave,stderr=slave,preexec_fn=setup)",
-      "os.close(slave); chunks=[]; sent=False; sent_at=0; deadline=time.monotonic()+60",
+      "import fcntl,json,os,pty,re,select,struct,sys,termios,time",
+      "pid,master=pty.fork()",
+      "if pid==0: os.execv(sys.argv[1],sys.argv[1:])",
+      "fcntl.ioctl(master,termios.TIOCSWINSZ,struct.pack('HHHH',24,100,0,0))",
+      "chunks=[]; sent=False; sent_at=0; deadline=time.monotonic()+60; status=None",
       "while time.monotonic()<deadline:",
       " ready,_,_=select.select([master],[],[],0.1)",
       " if ready:",
@@ -151,9 +173,17 @@ test("real terminal Ctrl+C byte during interactive init is cooperative instead o
       "  match=re.search(r'Resolving language relationships[^\\r\\n]*\\b([1-9]\\d*)/(\\d+)\\b',text)",
       "  if not sent and match and int(match[1])<int(match[2]):",
       "   sent=True; sent_at=time.monotonic(); os.write(master,b'\\x03')",
-      " elif child.poll() is not None: break",
-      "if child.poll() is None: child.kill()",
-      "status=child.wait(); os.close(master)",
+      " elif status is None:",
+      "  finished,status=os.waitpid(pid,os.WNOHANG)",
+      "  if finished: break",
+      "  status=None",
+      "if status is None:",
+      " for _ in range(20):",
+      "  finished,status=os.waitpid(pid,os.WNOHANG)",
+      "  if finished: break",
+      "  time.sleep(0.01)",
+      " if not finished: os.kill(pid,9); _,status=os.waitpid(pid,0)",
+      "status=os.waitstatus_to_exitcode(status); os.close(master)",
       "print(json.dumps({'status':status,'sent':sent,'latencyMs':(time.monotonic()-sent_at)*1000 if sent else 0,'output':b''.join(chunks).decode(errors='replace')}))",
     ].join("\n");
     const {execFile}=await import("node:child_process");const {promisify}=await import("node:util");
@@ -172,7 +202,7 @@ test("real terminal Ctrl+C byte during interactive init is cooperative instead o
 
 async function signalAtCandidate(root:string,operation:"index"|"reindex",flags=["--json"]){
   return await new Promise<{code:number|null;signal:NodeJS.Signals|null;stdout:string;stderr:string;sent:boolean}>((resolve,reject)=>{
-    const proc=spawn(process.execPath,["--import",tsxLoader,cliPath,operation,"--skip-git",...flags],{cwd:root,env:{...process.env,HOME:root,CODEX_HOME:path.join(root,".codex-home"),XDG_CONFIG_HOME:path.join(root,".xdg"),CODE_ATLAS_EVAL_OFFLINE:"1"},stdio:["ignore","pipe","pipe"]});
+    const {proc,interrupt}=launchCancellationCli(root,[operation,"--skip-git",...flags]);
     let stdout="",stderr="",sent=false;
     proc.stdout.on("data",data=>{stdout+=String(data)});
     proc.stderr.on("data",data=>{stderr+=String(data)});
@@ -182,7 +212,7 @@ async function signalAtCandidate(root:string,operation:"index"|"reindex",flags=[
       try {
         db=new DatabaseSync(path.join(root,".codeatlas","atlas.db"),{readOnly:true});
         if(Number(db.prepare("SELECT count(*) AS n FROM index_generations WHERE status='candidate'").get()?.n)>0){
-          sent=true;proc.kill("SIGINT");
+          sent=true;interrupt();
         }
       }catch{/* Index has not created the candidate yet. */}
       finally{db?.close();}
@@ -193,9 +223,9 @@ async function signalAtCandidate(root:string,operation:"index"|"reindex",flags=[
   });
 }
 
-test("JSON index and reindex cancel once, preserving cold or prior committed generation",posixOnly,async()=>{
+test("JSON index and reindex cancel once, preserving cold or prior committed generation",async()=>{
   for(const operation of ["index","reindex"] as const){
-    const root=await fixture(60);
+    const root=await fixture(process.platform==="win32"?150:60);
     try{
       if(operation==="reindex")assert.equal((await indexRepository(root,{skipGit:true})).kind,"published");
       const before=operation==="reindex"?snapshot(root):undefined;
@@ -253,8 +283,8 @@ test("init cancellation after actual publication reports committed generation an
   }finally{await rm(root,{recursive:true,force:true});}
 });
 
-test("quiet cancellation preserves silent output and exits 130 without publishing",posixOnly,async()=>{
-  const root=await fixture(60);
+test("quiet cancellation preserves silent output and exits 130 without publishing",async()=>{
+  const root=await fixture(process.platform==="win32"?150:60);
   try {
     const result=await signalAtCandidate(root,"index",["--quiet"]);
     assert.equal(result.sent,true,result.stderr);
