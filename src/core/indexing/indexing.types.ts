@@ -150,6 +150,7 @@ export type IndexingChanges = {
 
 export type IndexPipelineOptions = {
   progress?: ProgressRunner;
+  signal?: AbortSignal;
   skipGit?: boolean;
   includeSemantic?: boolean;
   semanticProviders?: {
@@ -163,7 +164,7 @@ export type IndexPipelineOptions = {
 };
 
 export type IndexFailure = {
-  kind: "infrastructure_failure" | "cache_write_failure" | "source_race";
+  kind: "infrastructure_failure" | "cache_write_failure" | "source_race" | "cancelled";
   message: string;
   activeGenerationId?: string;
 };

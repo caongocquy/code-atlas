@@ -134,6 +134,16 @@ const MAX_FRAMEWORK_REFS = 32;
 const MAX_FRAMEWORK_STRING_LENGTH = 4_096;
 const MAX_FRAMEWORK_RECORD_JSON_LENGTH = 256 * 1024;
 const MAX_FRAMEWORK_STATE_JSON_LENGTH = 2 * 1024 * 1024;
+// Framework output rows are stored independently, not in a single state JSON cell.
+// Bound the aggregate persisted payload as bytes without serializing a whole generation.
+const MAX_FRAMEWORK_PAYLOAD_BYTES = 64 * 1024 * 1024;
+// A UTF-16 code unit is at most three UTF-8 bytes. Retain exact length checks when decoding.
+const MAX_FRAMEWORK_RECORD_JSON_BYTES = MAX_FRAMEWORK_RECORD_JSON_LENGTH * 3;
+const MAX_FRAMEWORK_STATE_JSON_BYTES = MAX_FRAMEWORK_STATE_JSON_LENGTH * 3;
+// Dependencies grow with the number of source files and JSX lookup sites.
+// Keep the existing TEXT representation and independently cap that single cell
+// at half the total generation budget; config and detections retain their limits.
+const MAX_FRAMEWORK_DEPENDENCY_STATE_BYTES = MAX_FRAMEWORK_PAYLOAD_BYTES / 2;
 const FRAMEWORK_IDS: readonly FrameworkId[] = ["react", "next", "nestjs", "spring", "flutter"];
 const FRAMEWORK_RELATION_KINDS: readonly FrameworkRelationship["relationKind"][] = [
   "component_usage",
@@ -193,13 +203,26 @@ function stableJson(value: unknown, maxLength = MAX_FRAMEWORK_RECORD_JSON_LENGTH
   } catch (error) {
     throw new TypeError(`Invalid framework JSON: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
-  if (!serialized || serialized.length > maxLength) throw new RangeError("Framework JSON payload is oversize");
+  if (!serialized) throw new RangeError("Framework JSON payload is oversize");
+  if (serialized.length > maxLength) throw new RangeError(`Framework JSON payload is oversize (${serialized.length} UTF-16 code units; limit ${maxLength})`);
   return serialized;
 }
 
 function parseJson(value: string, maxLength = MAX_FRAMEWORK_RECORD_JSON_LENGTH): unknown {
   if (value.length > maxLength) throw new RangeError("Framework JSON payload is oversize");
   return JSON.parse(value) as unknown;
+}
+
+function assertDependencyStateBytes(bytes: number): void {
+  if (bytes > MAX_FRAMEWORK_DEPENDENCY_STATE_BYTES) {
+    throw new RangeError(`Framework dependency state JSON payload is oversize (${bytes} UTF-8 bytes; limit ${MAX_FRAMEWORK_DEPENDENCY_STATE_BYTES})`);
+  }
+}
+
+function serializeDependencyState(dependencies: readonly FrameworkDependency[]): string {
+  const json = stableJson(dependencies, MAX_FRAMEWORK_DEPENDENCY_STATE_BYTES);
+  assertDependencyStateBytes(Buffer.byteLength(json));
+  return json;
 }
 
 function sortedUniqueStrings(value: unknown, label: string, allowEmpty = false, context?: string): string[] {
@@ -487,16 +510,20 @@ function normalizeCoverage(value: unknown): FrameworkCoverage {
   return result;
 }
 
-function dedupeRecords<T>(records: readonly T[], key: (record: T) => string, label: string): T[] {
+function dedupeRecords<T>(records: readonly unknown[], normalize: (value: unknown) => T, key: (record: T) => string, label: string, account: (json: string) => void): T[] {
   const byKey = new Map<string, { record: T; json: string }>();
-  for (const record of records) {
+  for (const value of records) {
+    const record = normalize(value);
     const recordKey = key(record);
     const json = stableJson(record);
     const existing = byKey.get(recordKey);
     if (existing && existing.json !== json) throw new TypeError(`Conflicting duplicate framework ${label}`);
-    if (!existing) byKey.set(recordKey, { record, json });
+    if (!existing) {
+      account(json);
+      byKey.set(recordKey, { record, json });
+    }
   }
-  return [...byKey.values()].sort((left, right) => key(left.record).localeCompare(key(right.record))).map((entry) => entry.record);
+  return [...byKey.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([, entry]) => entry.record);
 }
 
 function frameworkDiagnosticKey(record: FrameworkDiagnostic): string {
@@ -655,15 +682,41 @@ function normalizeMaterialization(value: unknown, languageNodes: ReadonlyMap<str
   const arrays = ["entities", "relationships", "classifications", "diagnostics", "coverage", "config", "detections", "dependencies"] as const;
   for (const name of arrays) if (!Array.isArray(value[name]) || value[name].length > MAX_FRAMEWORK_ITEMS) throw new RangeError("Framework materialization has too many records");
 
-  const detections = dedupeRecords((value.detections as unknown[]).map(normalizeDetection), (record) => stableJson([record.framework, record.scope]), "detections");
-  const entities = dedupeRecords((value.entities as unknown[]).map(normalizeEntity), (record) => frameworkEntityKey(record.ref), "entities");
+  let payloadBytes = 0;
+  const account = (bytes: number): void => {
+    payloadBytes += bytes;
+    if (payloadBytes > MAX_FRAMEWORK_PAYLOAD_BYTES) throw new RangeError(`Framework materialization payload exceeds byte budget (${payloadBytes} bytes; limit ${MAX_FRAMEWORK_PAYLOAD_BYTES})`);
+  };
+  const accountRow = (json: string): void => account(Buffer.byteLength(json));
+  // Account each actual state cell as a JSON array, including its delimiters.
+  // Sorting and deduplication leave its serialized length unchanged.
+  const accountState = (label: "config" | "detections" | "dependencies"): ((json: string) => void) => {
+    let length = 2;
+    let bytes = 2;
+    account(2);
+    return (json) => {
+      const delimiter = length > 2 ? 1 : 0;
+      length += json.length + delimiter;
+      const recordBytes = Buffer.byteLength(json) + delimiter;
+      bytes += recordBytes;
+      if (label === "dependencies") assertDependencyStateBytes(bytes);
+      else if (length > MAX_FRAMEWORK_STATE_JSON_LENGTH) throw new RangeError(`Framework JSON payload is oversize (${label}: ${length} UTF-16 code units; limit ${MAX_FRAMEWORK_STATE_JSON_LENGTH})`);
+      account(recordBytes);
+    };
+  };
+  const detections = dedupeRecords(value.detections as unknown[], normalizeDetection, (record) => stableJson([record.framework, record.scope]), "detections", accountState("detections"));
+  const entities = dedupeRecords(value.entities as unknown[], normalizeEntity, (record) => frameworkEntityKey(record.ref), "entities", accountRow);
   const entityKeys = new Set(entities.map((record) => frameworkEntityKey(record.ref)));
-  const relationshipOutputs = (value.relationships as unknown[]).map(normalizeAcceptedOutput);
-  if (relationshipOutputs.some((record) => record.outputKind !== "relationship")) throw new TypeError("Framework relationships contain a classification");
-  const relationships = dedupeRecords(relationshipOutputs as FrameworkRelationship[], (record) => stableJson([frameworkSubjectKey(record.source), frameworkSubjectKey(record.target), record.relationKind]), "relationships");
-  const classificationOutputs = (value.classifications as unknown[]).map(normalizeAcceptedOutput);
-  if (classificationOutputs.some((record) => record.outputKind !== "classification")) throw new TypeError("Framework classifications contain a relationship");
-  const classifications = dedupeRecords(classificationOutputs as FrameworkClassification[], (record) => stableJson([frameworkSubjectKey(record.subject), record.classificationKind]), "classifications");
+  const relationships = dedupeRecords(value.relationships as unknown[], (item) => {
+    const record = normalizeAcceptedOutput(item);
+    if (record.outputKind !== "relationship") throw new TypeError("Framework relationships contain a classification");
+    return record;
+  }, (record) => stableJson([frameworkSubjectKey(record.source), frameworkSubjectKey(record.target), record.relationKind]), "relationships", accountRow);
+  const classifications = dedupeRecords(value.classifications as unknown[], (item) => {
+    const record = normalizeAcceptedOutput(item);
+    if (record.outputKind !== "classification") throw new TypeError("Framework classifications contain a relationship");
+    return record;
+  }, (record) => stableJson([frameworkSubjectKey(record.subject), record.classificationKind]), "classifications", accountRow);
   const checkSubject = (subject: FrameworkSubjectRef): void => {
     if (subject.kind === "language" && !languageNodes.has(subject.nodeId)) throw new TypeError("Framework output has a dangling language node");
     if (subject.kind === "framework" && !entityKeys.has(frameworkEntityKey(subject.entity))) throw new TypeError("Framework output has a dangling framework entity");
@@ -733,12 +786,11 @@ function normalizeMaterialization(value: unknown, languageNodes: ReadonlyMap<str
     }
   }
 
-  const diagnostics = dedupeRecords((value.diagnostics as unknown[]).map(normalizeDiagnostic), frameworkDiagnosticKey, "diagnostics");
-  const coverage = dedupeRecords((value.coverage as unknown[]).map(normalizeCoverage), (record) => stableJson([record.framework, record.capability, record.relativePath, record.strategy, record.outputKind, record.kind]), "coverage");
-  const config = dedupeRecords((value.config as unknown[]).map(normalizeConfig), (record) => stableJson([record.relativePath, record.scope, record.inputKey, record.kind]), "config");
-  const dependencies = dedupeRecords((value.dependencies as unknown[]).map(normalizeDependency), (record) => stableJson([record.framework, record.scope, record.ownerPath, ...(record.framework === "react" ? record.lookupKeys : [])]), "dependencies");
+  const diagnostics = dedupeRecords(value.diagnostics as unknown[], normalizeDiagnostic, frameworkDiagnosticKey, "diagnostics", accountRow);
+  const coverage = dedupeRecords(value.coverage as unknown[], normalizeCoverage, (record) => stableJson([record.framework, record.capability, record.relativePath, record.strategy, record.outputKind, record.kind]), "coverage", accountRow);
+  const config = dedupeRecords(value.config as unknown[], normalizeConfig, (record) => stableJson([record.relativePath, record.scope, record.inputKey, record.kind]), "config", accountState("config"));
+  const dependencies = dedupeRecords(value.dependencies as unknown[], normalizeDependency, (record) => stableJson([record.framework, record.scope, record.ownerPath, ...(record.framework === "react" ? record.lookupKeys : [])]), "dependencies", accountState("dependencies"));
   const result: FrameworkMaterialization = { frameworkResolutionVersion: value.frameworkResolutionVersion, entities, relationships, classifications, diagnostics, coverage, config, detections, dependencies, complete: value.complete };
-  stableJson(result, MAX_FRAMEWORK_STATE_JSON_LENGTH);
   return result;
 }
 
@@ -1200,6 +1252,25 @@ export class AtlasStore {
 
   loadFramework(repositoryId: string, generationId?: string): FrameworkSnapshot | undefined {
     return this.readTransaction(() => this.loadFrameworkInternal(repositoryId, generationId));
+  }
+
+  loadFrameworkForIncrementalValidation(repositoryId: string, expectedGenerationId: string | undefined, expectedVersion: string | undefined): {
+    snapshot: FrameworkSnapshot | undefined;
+    compatible: boolean;
+  } {
+    return this.readTransaction(() => {
+      const generationId = this.getActiveGenerationId(repositoryId);
+      const snapshot = this.loadFrameworkInternal(repositoryId, generationId);
+      if (!generationId || generationId !== expectedGenerationId || !snapshot
+        || !expectedVersion || snapshot.frameworkResolutionVersion !== expectedVersion) return { snapshot, compatible: false };
+      try {
+        this.assertFrameworkSnapshotComplete(repositoryId, generationId, expectedVersion, snapshot);
+        return { snapshot, compatible: true };
+      } catch {
+        // Missing/invalid materialization requires recovery, not no-op reuse.
+        return { snapshot, compatible: false };
+      }
+    });
   }
 
   loadFrameworkQueryInputs(repositoryId: string): FrameworkQueryInputs {
@@ -2122,7 +2193,7 @@ export class AtlasStore {
         normalized.frameworkResolutionVersion,
         stableJson(normalized.config, MAX_FRAMEWORK_STATE_JSON_LENGTH),
         stableJson(normalized.detections, MAX_FRAMEWORK_STATE_JSON_LENGTH),
-        stableJson(normalized.dependencies, MAX_FRAMEWORK_STATE_JSON_LENGTH),
+        serializeDependencyState(normalized.dependencies),
         normalized.complete ? 1 : 0,
       );
       const transactionCommitStartedAt = performance.now();
@@ -2214,10 +2285,13 @@ export class AtlasStore {
   }
 
   assertCandidateFrameworkComplete(repositoryId: string, generationId: string, expectedVersion: string): void {
+    this.assertFrameworkSnapshotComplete(repositoryId, generationId, expectedVersion, this.loadFrameworkInternal(repositoryId, generationId));
+  }
+
+  private assertFrameworkSnapshotComplete(repositoryId: string, generationId: string, expectedVersion: string, snapshot: FrameworkSnapshot | undefined): void {
     const frameworkState = this.database.prepare(
       "SELECT framework_resolution_version, complete FROM generation_framework_state WHERE repository_id = ? AND generation_id = ?",
     ).get(repositoryId, generationId) as { framework_resolution_version: string; complete: number } | undefined;
-    const snapshot = this.loadFrameworkInternal(repositoryId, generationId);
     const unresolvedJsx = snapshot?.diagnostics.filter((item) => item.framework === "react"
       && item.capability === "react.component_usage" && item.strategy === "jsx-component-usage") ?? [];
     const resolvedJsx = snapshot?.relationships.filter((item) => item.provenance.framework === "react"
@@ -3445,6 +3519,35 @@ export class AtlasStore {
     ).get(generationId, repositoryId) as { id: string } | undefined;
     if (!generation) return undefined;
     try {
+      // Inspect sizes and the dependency array count inside SQLite before
+      // materializing any JSON cell or row into the JavaScript heap.
+      const stateUsage = this.database.prepare(
+        `SELECT length(CAST(config_json AS BLOB)) AS config_bytes,
+                length(CAST(detections_json AS BLOB)) AS detection_bytes,
+                length(CAST(dependencies_json AS BLOB)) AS dependency_bytes,
+                CASE WHEN length(CAST(dependencies_json AS BLOB)) <= ? THEN
+                  CASE WHEN json_valid(dependencies_json) THEN
+                    CASE WHEN json_type(dependencies_json) = 'array' THEN json_array_length(dependencies_json) ELSE -1 END
+                  ELSE -1 END
+                ELSE -1 END AS dependency_count
+         FROM generation_framework_state WHERE repository_id = ? AND generation_id = ?
+           AND typeof(config_json) = 'text' AND typeof(detections_json) = 'text' AND typeof(dependencies_json) = 'text'`,
+      ).get(MAX_FRAMEWORK_DEPENDENCY_STATE_BYTES, repositoryId, generationId) as { config_bytes: number; detection_bytes: number; dependency_bytes: number; dependency_count: number } | undefined;
+      if (!stateUsage || stateUsage.config_bytes > MAX_FRAMEWORK_STATE_JSON_BYTES
+        || stateUsage.detection_bytes > MAX_FRAMEWORK_STATE_JSON_BYTES
+        || stateUsage.dependency_bytes > MAX_FRAMEWORK_DEPENDENCY_STATE_BYTES
+        || stateUsage.dependency_count < 0 || stateUsage.dependency_count > MAX_FRAMEWORK_ITEMS) return undefined;
+      let payloadBytes = stateUsage.config_bytes + stateUsage.detection_bytes + stateUsage.dependency_bytes;
+      for (const table of frameworkTables.slice(0, -1)) {
+        const usage = this.database.prepare(
+          `SELECT count(*) AS count, coalesce(sum(length(CAST(payload_json AS BLOB))), 0) AS bytes,
+                  coalesce(max(length(CAST(payload_json AS BLOB))), 0) AS max_record_bytes
+           FROM ${table} WHERE repository_id = ? AND generation_id = ?`,
+        ).get(repositoryId, generationId) as { count: number; bytes: number; max_record_bytes: number };
+        payloadBytes += usage.bytes;
+        if (usage.count > MAX_FRAMEWORK_ITEMS || usage.max_record_bytes > MAX_FRAMEWORK_RECORD_JSON_BYTES
+          || payloadBytes > MAX_FRAMEWORK_PAYLOAD_BYTES) return undefined;
+      }
       const state = this.database.prepare(
         `SELECT framework_resolution_version, config_json, detections_json, dependencies_json, complete
          FROM generation_framework_state WHERE repository_id = ? AND generation_id = ?`,
@@ -3504,7 +3607,8 @@ export class AtlasStore {
       });
       const config = parseJson(state.config_json, MAX_FRAMEWORK_STATE_JSON_LENGTH);
       const detections = parseJson(state.detections_json, MAX_FRAMEWORK_STATE_JSON_LENGTH);
-      const dependencies = parseJson(state.dependencies_json, MAX_FRAMEWORK_STATE_JSON_LENGTH);
+      assertDependencyStateBytes(Buffer.byteLength(state.dependencies_json));
+      const dependencies = parseJson(state.dependencies_json, MAX_FRAMEWORK_DEPENDENCY_STATE_BYTES);
       const languageNodes = new Map((this.database.prepare(
         "SELECT id, type, name, qualified_name, file_path FROM generation_symbols WHERE repository_id = ? AND generation_id = ?",
       ).all(repositoryId, generationId) as Array<{ id: string; type: string; name: string; qualified_name: string | null; file_path: string }>).map((row) => [row.id, { type: row.type, name: row.name, qualifiedName: row.qualified_name, file: row.file_path }]));

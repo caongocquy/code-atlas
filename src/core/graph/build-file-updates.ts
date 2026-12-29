@@ -35,6 +35,14 @@ export function buildCandidateSymbolBindings(
   units: readonly IndexedSourceUnit[],
   graph: CodeGraph,
 ): CandidateSymbolBinding[] {
+  const nodeKey = (file: string, kind: string, qualifiedName?: string) => JSON.stringify([file, kind, qualifiedName]);
+  const nodesByIdentity = new Map<string, GraphNode[]>();
+  for (const node of graph.nodes) {
+    const key = nodeKey(node.file, node.type, node.qualifiedName);
+    const nodes = nodesByIdentity.get(key) ?? [];
+    nodes.push(node);
+    nodesByIdentity.set(key, nodes);
+  }
   const bindings = units.flatMap((unit) => unit.facts.symbols.flatMap((fact) => {
     const identity = symbolIdentity({
       repositoryId: repoId,
@@ -44,10 +52,8 @@ export function buildCandidateSymbolBindings(
       qualifiedName: fact.declaredQualifiedName ?? fact.name,
       discriminator: fact.localId,
     });
-    const nodes = graph.nodes.filter((node) => node.file === unit.relativePath
-      && node.type === fact.kind
-      && node.qualifiedName === identity.qualifiedName);
-    return nodes.length === 1 ? [{ identity, graphNodeId: nodes[0].id }] : [];
+    const nodes = nodesByIdentity.get(nodeKey(unit.relativePath, fact.kind, identity.qualifiedName));
+    return nodes?.length === 1 ? [{ identity, graphNodeId: nodes[0].id }] : [];
   })).sort((left, right) => symbolIdentityKey(left.identity).localeCompare(symbolIdentityKey(right.identity)));
   const identitiesByNode = new Map<string, Set<string>>();
   for (const binding of bindings) {

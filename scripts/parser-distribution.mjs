@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto';
+import { gunzipSync } from 'node:zlib';
 import { Buffer } from 'node:buffer';
 import { createWriteStream, existsSync, realpathSync } from 'node:fs';
 import { cp, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -15,7 +16,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const VENDOR = path.join(ROOT, 'vendor', 'parsers');
 const SOURCES = JSON.parse(await readFile(new URL('./parser-sources.json', import.meta.url), 'utf8'));
 const REQUIRED_TARGETS = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'win32-x64'];
-const NATIVE_PACKAGES = ['tree-sitter-kotlin', '@driftlog/tree-sitter-dart', 'tree-sitter-javascript'];
+const NATIVE_PACKAGES = ['tree-sitter-kotlin', '@driftlog/tree-sitter-dart', 'tree-sitter-javascript', 'tree-sitter-typescript'];
 const NODE_GYP_VERSION = '12.3.0';
 const NODE_ADDON_API_VERSION = '7.1.1';
 const RUNTIME_NODE_ADDON_API_VERSION = '8.9.2';
@@ -167,6 +168,12 @@ async function verifySourceFiles(directory, expected) {
   }
 }
 
+function patchedWasmFiles(pkg) {
+  const files = pkg.patch.wasmFiles ?? [`${pkg.name}.wasm`];
+  for (const file of files) safeRelative(file);
+  return files;
+}
+
 async function applySourcePatch(pkg, directory) {
   if (!pkg.patch) return;
   const patch = pkg.patch;
@@ -174,11 +181,12 @@ async function applySourcePatch(pkg, directory) {
   const bytes = await readFile(path.join(ROOT, 'scripts', patch.path));
   if (digest(bytes) !== patch.sha256) fail(`Parser source patch digest mismatch: ${pkg.name}`);
   await verifySourceFiles(directory, patch.before);
-  run('git', ['-c', 'core.autocrlf=false', 'apply', '--no-index', '--whitespace=nowarn', '-'], { cwd: directory, input: bytes });
+  const patchBytes = patch.path.endsWith('.gz') ? gunzipSync(bytes, { maxOutputLength: 32 * 1024 * 1024 }) : bytes;
+  run('git', ['-c', 'core.autocrlf=false', 'apply', '--no-index', '--whitespace=nowarn', '-'], { cwd: directory, input: patchBytes });
   await verifySourceFiles(directory, patch.after);
   // Do not ship upstream binaries or WASM generated from the unpatched grammar.
   await rm(path.join(directory, 'prebuilds'), { recursive: true, force: true });
-  await rm(path.join(directory, `${pkg.name}.wasm`), { force: true });
+  for (const file of patchedWasmFiles(pkg)) await rm(path.join(directory, file), { force: true });
 }
 
 async function materializePackage(pkg, stageRoot, build = false) {
@@ -505,7 +513,7 @@ async function verify(allTargets) {
     if (record.patchSha256 !== source.patch?.sha256) fail(`Parser patch provenance mismatch: ${source.name}`);
     if (source.patch) {
       await verifySourceFiles(directory, source.patch.after);
-      if (existsSync(path.join(directory, `${source.name}.wasm`))) fail(`Unpatched WASM is not allowed for ${source.name}`);
+      if (patchedWasmFiles(source).some(file => existsSync(path.join(directory, file)))) fail(`Unpatched WASM is not allowed for ${source.name}`);
       for (const [target, entries] of Object.entries(record.prebuilds ?? {})) {
         if (entries.length !== 1 || entries[0].file !== `prebuilds/${target}/napi.node`) fail(`Patched parser must use only generated N-API prebuilds: ${source.name} (${target})`);
       }

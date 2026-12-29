@@ -507,3 +507,198 @@ test("legacy graph-only reads return an undefined framework snapshot", async () 
   assert.equal(store.loadFramework(repository.id), undefined);
   store.close();
 }));
+
+test("publishes and reloads normalized framework rows larger than a single state JSON cell", async () => withFixture((root) => {
+  const store = openFixture(root);
+  const { repositoryId, generationId } = beginCandidate(store, root);
+  try {
+    writeLanguageGraph(store, generationId);
+    const paths = Array.from({ length: 1500 }, (_, index) => `src/features/feature-${String(index).padStart(4, "0")}/components/DynamicComponent.tsx`);
+    const diagnostics: FrameworkDiagnostic[] = paths.flatMap((relativePath) => Array.from({ length: 3 }, (_, index) => {
+      const localId = `jsx:${relativePath}:${index}`;
+      return {
+        code: "framework_construct_unsupported", outcome: "unsupported", framework: "react", capability: "react.component_usage",
+        relativePath, strategy: "jsx-dynamic-component-usage", evidenceIds: [localId],
+        refs: [{ relativePath, inputKey: `facts:${relativePath}`, localId }], reason: "framework construct is unsupported",
+      };
+    }));
+    const coverage: FrameworkCoverage[] = paths.map((relativePath) => ({
+      framework: "react", capability: "react.component_usage", relativePath, strategy: "jsx-dynamic-component-usage",
+      outputKind: "relationship", kind: "component_usage", applicable: 3, supported: 0, attempted: 3,
+      resolved: 0, ambiguous: 0, unknown: 0, unsupported: 3, budgetExhausted: 0, weakDropped: 0,
+    }));
+    const candidate = materialization({ complete: false, diagnostics, coverage });
+    assert.ok(JSON.stringify(candidate).length > 2 * 1024 * 1024);
+    store.writeCandidateFramework(generationId, candidate);
+    const staged = store.loadFramework(repositoryId, generationId);
+    assert.deepEqual(staged, { ...candidate, repositoryId, generationId });
+    store.assertCandidateFrameworkComplete(repositoryId, generationId, "framework-1");
+    store.publishCandidateGeneration(generationId, { frameworkStaged: true });
+    assert.deepEqual(store.loadFramework(repositoryId), staged);
+    const queryInputs = store.loadFrameworkQueryInputs(repositoryId);
+    assert.deepEqual(queryInputs.framework, staged);
+    assert.equal(queryInputs.graph.nodes.length, 2);
+  } finally { store.close(); }
+}));
+
+test("keeps actual state cell, per-record, aggregate byte and rollback bounds", async () => withFixture((root) => {
+  const store = openFixture(root);
+  const active = beginCandidate(store, root);
+  try {
+    const original = materialization({ entities: [entity()] });
+    store.writeCandidateFramework(active.generationId, original);
+    store.publishCandidateGeneration(active.generationId, { frameworkStaged: true });
+    const activeBefore = store.loadFramework(active.repositoryId);
+    const { repositoryId, generationId } = beginCandidate(store, root, active.generationId);
+    store.writeCandidateFramework(generationId, original);
+    const before = store.loadFramework(repositoryId, generationId);
+    const config: FrameworkConfigFact[] = Array.from({ length: 10 }, (_, index) => ({
+      relativePath: `packages/p${index}/package.json`, scope: `p${index}`,
+      inputKey: `package:p${index}`, kind: "package", values: { value: "界".repeat(210_000) }, complete: true,
+    }));
+    const excess = JSON.stringify(config).length - 2 * 1024 * 1024;
+    config[0] = { ...config[0]!, values: { value: "界".repeat(210_000 - excess) } };
+    assert.equal(JSON.stringify(config).length, 2 * 1024 * 1024);
+    assert.ok(Buffer.byteLength(JSON.stringify(config)) > 2 * 1024 * 1024);
+    store.writeCandidateFramework(generationId, materialization({ config }));
+    assert.deepEqual(store.loadFramework(repositoryId, generationId)?.config, config);
+    const tooMuchConfig = [...config];
+    tooMuchConfig[0] = { ...config[0]!, values: { value: String(config[0]!.values.value) + "界" } };
+    assert.throws(() => store.writeCandidateFramework(generationId, materialization({ config: tooMuchConfig })), /Framework JSON payload is oversize.*config/);
+    store.writeCandidateFramework(generationId, original);
+    const oversized = { ...config[0]!, values: { value: "x".repeat(256 * 1024) } };
+    assert.throws(() => store.writeCandidateFramework(generationId, materialization({ config: [oversized] })), /Framework JSON payload is oversize/);
+    const text = "界".repeat(3000);
+    const diagnostics: FrameworkDiagnostic[] = Array.from({ length: 250 }, (_, index) => ({
+      code: "framework_construct_unsupported", outcome: "unsupported", framework: "react", capability: "react.component_usage",
+      relativePath: `src/Feature${index}.tsx`, strategy: "jsx-dynamic-component-usage",
+      evidenceIds: Array.from({ length: 32 }, (_, n) => `evidence:${index}:${n}:${text}`),
+      refs: [{ relativePath: `src/Feature${index}.tsx`, inputKey: `facts:src/Feature${index}.tsx` }],
+      reason: "framework construct is unsupported",
+    }));
+    assert.throws(() => store.writeCandidateFramework(generationId, materialization({ complete: false, diagnostics })), /Framework materialization payload exceeds byte budget/);
+    assert.deepEqual(store.loadFramework(repositoryId, generationId), before);
+    assert.equal(store.getActiveGenerationId(repositoryId), active.generationId);
+    assert.deepEqual(store.loadFramework(repositoryId), activeBefore);
+  } finally { store.close(); }
+}));
+
+test("rejects corrupt oversized framework cells before hydrating and preserves the active pointer", async () => withFixture((root) => {
+  const store = openFixture(root);
+  const { repositoryId, generationId } = beginCandidate(store, root);
+  try {
+    store.writeCandidateFramework(generationId, materialization({ entities: [entity()] }));
+    store.publishCandidateGeneration(generationId, { frameworkStaged: true });
+    assert.ok(store.loadFramework(repositoryId));
+    const database = new DatabaseSync(path.join(root, "atlas.db"));
+    try {
+      const payload = JSON.stringify({ sentinel: "x".repeat(3 * 256 * 1024 + 1) });
+      database.prepare("UPDATE generation_framework_entities SET payload_json = ? WHERE generation_id = ?").run(payload, generationId);
+      const parse = JSON.parse;
+      let parsedSentinel = false;
+      JSON.parse = ((value: string, ...args: unknown[]) => {
+        if (value.includes("sentinel")) parsedSentinel = true;
+        return parse(value, ...args as []);
+      }) as typeof JSON.parse;
+      try { assert.equal(store.loadFramework(repositoryId), undefined); } finally { JSON.parse = parse; }
+      assert.equal(parsedSentinel, false, "oversized row must not reach JSON.parse");
+      assert.equal(store.getActiveGenerationId(repositoryId), generationId);
+    } finally { database.close(); }
+  } finally { store.close(); }
+}));
+
+test("large dependency state roundtrips and copies forward without weakening other state cells", async () => withFixture((root) => {
+  const store = openFixture(root);
+  const { repositoryId, generationId } = beginCandidate(store, root);
+  try {
+    const dependencies: FrameworkDependency[] = Array.from({ length: 1500 }, (_, index) => {
+      const ownerPath = `src/features/feature-${String(index).padStart(4, "0")}/components/DynamicComponent.tsx`;
+      return ["Badge", "ExtraA", "ExtraB", "Icon", "Slot", "Widget"].map((name) => ({
+        framework: "react", scope: "root", ownerPath, inputKeys: [`facts:${ownerPath}`, "facts:src/shared/index.ts"].sort(),
+        lookupKeys: [`jsx:${name}`], complete: true,
+      }));
+    }).flat();
+    assert.ok(Buffer.byteLength(JSON.stringify(dependencies)) > 2 * 1024 * 1024);
+    const candidate = materialization({ dependencies });
+    store.writeCandidateFramework(generationId, candidate);
+    assert.deepEqual(store.loadFramework(repositoryId, generationId)?.dependencies, dependencies);
+    store.publishCandidateGeneration(generationId, { frameworkStaged: true });
+    const next = beginCandidate(store, root, generationId);
+    store.copyActiveFrameworkToCandidate(next.generationId);
+    assert.deepEqual(store.loadFramework(repositoryId, next.generationId)?.dependencies, dependencies);
+    store.publishCandidateGeneration(next.generationId, { frameworkStaged: true });
+    assert.deepEqual(store.loadFramework(repositoryId)?.dependencies, dependencies);
+  } finally { store.close(); }
+}));
+
+test("dependency byte budget accepts exact UTF-8 boundary and rejects one extra byte atomically", async () => withFixture((root) => {
+  const store = openFixture(root);
+  const active = beginCandidate(store, root);
+  try {
+    store.writeCandidateFramework(active.generationId, materialization());
+    store.publishCandidateGeneration(active.generationId, { frameworkStaged: true });
+    const { repositoryId, generationId } = beginCandidate(store, root, active.generationId);
+    const limit = 32 * 1024 * 1024;
+    const make = (index: number, suffix: string): FrameworkDependency => ({
+      framework: "react", scope: "root", ownerPath: `src/Feature${String(index).padStart(5, "0")}.tsx`,
+      inputKeys: ["facts:source"], lookupKeys: [`jsx:${suffix}`], complete: true,
+    });
+    const dependencies: FrameworkDependency[] = [];
+    let bytes = 2;
+    const suffix = "界".repeat(3_800);
+    for (;;) {
+      const item = make(dependencies.length, suffix);
+      const addition = Buffer.byteLength(JSON.stringify(item)) + (dependencies.length ? 1 : 0);
+      if (bytes + addition > limit - 500) break;
+      dependencies.push(item);
+      bytes += addition;
+    }
+    const lastIndex = dependencies.length;
+    const available = limit - bytes - 1 - Buffer.byteLength(JSON.stringify(make(lastIndex, "")));
+    const tail = "界".repeat(Math.floor(available / 3)) + "x".repeat(available % 3);
+    dependencies.push(make(lastIndex, tail));
+    assert.equal(Buffer.byteLength(JSON.stringify(dependencies)), limit);
+    const candidate = materialization({ dependencies });
+    store.writeCandidateFramework(generationId, candidate);
+    assert.deepEqual(store.loadFramework(repositoryId, generationId)?.dependencies, dependencies);
+    const oversize = [...dependencies];
+    oversize[lastIndex] = make(lastIndex, tail + "x");
+    assert.throws(() => store.writeCandidateFramework(generationId, materialization({ dependencies: oversize })),
+      /Framework dependency state JSON payload is oversize \(33554433 UTF-8 bytes; limit 33554432\)/);
+    assert.deepEqual(store.loadFramework(repositoryId, generationId)?.dependencies, dependencies);
+    assert.equal(store.getActiveGenerationId(repositoryId), active.generationId);
+    assert.deepEqual(store.loadFramework(repositoryId)?.dependencies, []);
+  } finally { store.close(); }
+}));
+
+test("rejects malformed, non-array, excess-count and excess-byte dependency state before JS hydration", async () => withFixture((root) => {
+  const store = openFixture(root);
+  const { repositoryId, generationId } = beginCandidate(store, root);
+  try {
+    store.writeCandidateFramework(generationId, materialization());
+    store.publishCandidateGeneration(generationId, { frameworkStaged: true });
+    const database = new DatabaseSync(path.join(root, "atlas.db"));
+    try {
+      const update = database.prepare("UPDATE generation_framework_state SET dependencies_json = ? WHERE generation_id = ?");
+      for (const payload of [
+        '["sentinel"',
+        '{"sentinel":true}',
+        JSON.stringify(["sentinel", ...Array(100_000).fill(0)]),
+        JSON.stringify(["sentinel", "x".repeat(32 * 1024 * 1024)]),
+      ]) {
+        update.run(payload, generationId);
+        const parse = JSON.parse;
+        let parsedSentinel = false;
+        JSON.parse = ((value: string, ...args: unknown[]) => {
+          if (value.includes("sentinel")) parsedSentinel = true;
+          return parse(value, ...args as []);
+        }) as typeof JSON.parse;
+        try { assert.equal(store.loadFramework(repositoryId), undefined); } finally { JSON.parse = parse; }
+        assert.equal(parsedSentinel, false, "invalid dependency state must not reach JSON.parse");
+        assert.equal(store.getActiveGenerationId(repositoryId), generationId);
+      }
+      update.run("[]", generationId);
+      assert.deepEqual(store.loadFramework(repositoryId)?.dependencies, []);
+    } finally { database.close(); }
+  } finally { store.close(); }
+}));

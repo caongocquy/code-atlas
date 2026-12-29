@@ -12,6 +12,7 @@ export type RepositoryChangeDetectorOptions = {
   capabilities: IndexCapability[];
   versions: Partial<Record<IndexCapability, string>>;
   skipGit?: boolean;
+  signal?: AbortSignal;
   progress?: Parameters<typeof detectFilesystemChanges>[1]["progress"];
   forceFullScan?: boolean;
   onPhaseTiming?: (phase: "scan" | "hash", elapsedMs: number) => void;

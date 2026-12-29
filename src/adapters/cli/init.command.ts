@@ -1,6 +1,8 @@
 import path from "node:path";
 
 import { createCliCommandReporter } from "./cli-command-reporter.js";
+import { createCliIndexCancellation } from "./cli-index-cancellation.js";
+import { IndexCancelledError, throwIfIndexCancelled } from "../../core/indexing/index-cancellation.js";
 import { createInlineProgressRunner } from "./cli-progress-reporter.js";
 import { formatInitResult, formatIntegrationChange } from "./cli-output.js";
 import { indexRepository, type IndexPipelineResult } from "../../core/indexing/index-pipeline.service.js";
@@ -12,7 +14,7 @@ import { createAgentIntegrationService } from "../../infrastructure/integration/
 import { installGuidance } from "../../infrastructure/integration/strict-guidance.js";
 
 export type InitCommandDependencies = {
-  indexRepository?: (repoPath: string, options: { progress: ReturnType<typeof createCliCommandReporter>["progress"] }) => Promise<IndexRunOutcome>;
+  indexRepository?: (repoPath: string, options: { progress: ReturnType<typeof createCliCommandReporter>["progress"]; signal?: AbortSignal }) => Promise<IndexRunOutcome>;
 };
 
 export async function runInitCommand(
@@ -28,74 +30,101 @@ export async function runInitCommand(
     return true;
   });
   const targetPath = explicitPath ? path.resolve(repoPath, explicitPath) : repoPath;
-  const reporter = createCliCommandReporter({ command: "init", json: args.includes("--json") });
-  reporter.start("CodeAtlas Init");
-  const result = await reporter.run("Initializing repository", () => initializeRepository(targetPath));
-  const json = args.includes("--json");
-  const noGuidance = args.includes("--no-guidance");
-  const noIndex = args.includes("--no-index");
-  const guidanceChanged = !noGuidance
-    ? await installGuidance(targetPath, args.includes("--strict"))
-    : false;
+  const reporter = createCliCommandReporter({ command: "init", json: args.includes("--json"), cooperativeCancellation: true });
+  const cancellation = createCliIndexCancellation();
   let indexResult: IndexPipelineResult | undefined;
-  let indexError: string | undefined;
+  try {
+    reporter.start("CodeAtlas Init");
+    throwIfIndexCancelled(cancellation.signal);
+    const result = await reporter.run("Initializing repository", () => initializeRepository(targetPath));
+    throwIfIndexCancelled(cancellation.signal);
+    const json = args.includes("--json");
+    const noGuidance = args.includes("--no-guidance");
+    const noIndex = args.includes("--no-index");
+    const guidanceChanged = !noGuidance
+      ? await installGuidance(targetPath, args.includes("--strict"))
+      : false;
+    throwIfIndexCancelled(cancellation.signal);
+    let indexError: string | undefined;
 
-  if (!noIndex) {
-    try {
-      const outcome = await reporter.run(
-        "Indexing repository",
-        (progressReporter) => (dependencies.indexRepository ?? indexRepository)(targetPath, {
-          progress: createInlineProgressRunner(progressReporter),
-        }),
-      );
-      if (outcome.kind === "failed") {
-        indexError = outcome.failure.message;
+    if (!noIndex) {
+      try {
+        const outcome = await reporter.run(
+          "Indexing repository",
+          async (progressReporter) => {
+            const outcome = await (dependencies.indexRepository ?? indexRepository)(targetPath, {
+              progress: createInlineProgressRunner(progressReporter),
+              signal: cancellation.signal,
+            });
+            if (outcome.kind === "failed" && (outcome.failure.kind === "cancelled" || cancellation.signal.aborted)) throw new IndexCancelledError();
+            if (outcome.kind === "published") indexResult = outcome as IndexPipelineResult;
+            return outcome;
+          },
+        );
+        if (outcome.kind === "failed") {
+          indexError = outcome.failure.message;
+          process.exitCode = 1;
+        }
+      } catch (error) {
+        if (error instanceof IndexCancelledError || cancellation.signal.aborted) throw new IndexCancelledError();
+        indexError = error instanceof Error ? error.message : String(error);
         process.exitCode = 1;
-      } else {
-        indexResult = outcome as IndexPipelineResult;
       }
-    } catch (error) {
-      indexError = error instanceof Error ? error.message : String(error);
-      process.exitCode = 1;
     }
-  }
 
-  const status = await getRepositoryStatus(targetPath);
-  const integrations = [];
+    throwIfIndexCancelled(cancellation.signal);
+    const status = await getRepositoryStatus(targetPath);
+    throwIfIndexCancelled(cancellation.signal);
+    const integrations = [];
 
-  if (indexError) {
+    if (indexError) {
+      if (json) {
+        reporter.output(initOutput(result, status, false, guidanceChanged, undefined, indexError));
+      } else {
+        reporter.failure(`Indexing failed: ${indexError}`);
+        reporter.success(formatInitResult(result, status, false, guidanceChanged));
+      }
+      return;
+    }
+
+    if (agent) {
+      const service = createAgentIntegrationService({ cwd: targetPath });
+      if (agent !== "all" && !service.has(agent)) {
+        throw new Error(`Unknown integration id \`${agent}\`. Registered integrations: ${service.listDescriptors().map(({ id }) => id).join(", ")}.`);
+      }
+      const ids = agent === "all" ? service.listDescriptors().map(({ id }) => id) : [agent as IntegrationId];
+      for (const id of ids) {
+        throwIfIndexCancelled(cancellation.signal);
+        const options = { repoPath: targetPath, strict: args.includes("--strict") };
+        const status = await service.status(id, options);
+        throwIfIndexCancelled(cancellation.signal);
+        if (agent === "all" && (status.installation.state !== "installed" || status.connection.state === "invalid_config" || status.connection.state === "stale")) continue;
+        integrations.push(await reporter.run(
+          `Connecting CodeAtlas to ${id}`,
+          () => {
+            throwIfIndexCancelled(cancellation.signal);
+            return service.connect(id, { ...options, noGuidance });
+          },
+        ));
+      }
+    }
+
+    throwIfIndexCancelled(cancellation.signal);
     if (json) {
-      reporter.output(initOutput(result, status, false, guidanceChanged, undefined, indexError));
-    } else {
-      reporter.failure(`Indexing failed: ${indexError}`);
-      reporter.success(formatInitResult(result, status, false, guidanceChanged));
+      reporter.output(initOutput(result, status, indexResult !== undefined, guidanceChanged, integrations));
+      return;
     }
-    return;
-  }
-
-  if (agent) {
-    const service = createAgentIntegrationService({ cwd: targetPath });
-    if (agent !== "all" && !service.has(agent)) {
-      throw new Error(`Unknown integration id \`${agent}\`. Registered integrations: ${service.listDescriptors().map(({ id }) => id).join(", ")}.`);
+    reporter.success(formatInitResult(result, status, indexResult !== undefined, guidanceChanged, indexResult));
+    for (const integration of integrations) reporter.success(`\n${formatIntegrationChange(integration)}`);
+  } catch (error) {
+    if (error instanceof IndexCancelledError || cancellation.signal.aborted) {
+      cancellation.report(reporter, "init", indexResult?.generationId);
+      return;
     }
-    const ids = agent === "all" ? service.listDescriptors().map(({ id }) => id) : [agent as IntegrationId];
-    for (const id of ids) {
-      const options = { repoPath: targetPath, strict: args.includes("--strict") };
-      const status = await service.status(id, options);
-      if (agent === "all" && (status.installation.state !== "installed" || status.connection.state === "invalid_config" || status.connection.state === "stale")) continue;
-      integrations.push(await reporter.run(
-        `Connecting CodeAtlas to ${id}`,
-        () => service.connect(id, { ...options, noGuidance }),
-      ));
-    }
+    throw error;
+  } finally {
+    cancellation.dispose();
   }
-
-  if (json) {
-    reporter.output(initOutput(result, status, indexResult !== undefined, guidanceChanged, integrations));
-    return;
-  }
-  reporter.success(formatInitResult(result, status, indexResult !== undefined, guidanceChanged, indexResult));
-  for (const integration of integrations) reporter.success(`\n${formatIntegrationChange(integration)}`);
 }
 
 function initOutput(

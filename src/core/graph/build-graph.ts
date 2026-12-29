@@ -19,14 +19,16 @@ import { resolveMemberCallResults } from "./member-resolution.js";
 import { extractExtendsFactEvidence, resolveExtendsResults } from "./extends.js";
 import { emptyResolutionCoverage, mergeResolutionCoverage, type GraphResolutionFile as LegacyGraphResolutionFile } from "./resolution.types.js";
 import type { ProgressReporter } from "../progress/progress.types.js";
+import { createIndexCancellationCheckpoint, yieldIndexCancellation } from "../indexing/index-cancellation.js";
 import type { ImportBinding } from "./import-bindings.js";
 import { codeChunksFromFacts, type IndexedSourceUnit } from "../indexing/indexing.types.js";
 import type { ParsedFactsBlob } from "../facts/facts.types.js";
 import { resolveSite, type ResolutionDecision } from "./resolver/resolver.js";
+import { createScopedEvidenceMembership } from "./resolver/strategies.js";
 import type { GenerationResolverContext } from "./resolver/generation-context.js";
 import { buildImportedCallTargets } from "./resolver/imported-calls.js";
 import { symbolIdentityKey, type ResolutionSiteIdentity, type SourceUnitIdentity, type SymbolIdentity } from "./resolver/identities.js";
-import type { SemanticEvidenceBatch, ResolverTraceEvent } from "./resolver/types.js";
+import type { SemanticEvidenceBatch, ResolverTraceEvent, ResolutionStrategyId } from "./resolver/types.js";
 
 function toGraphNodeType(symbolType: string): GraphNodeType | undefined {
   switch (symbolType) {
@@ -225,13 +227,15 @@ function factsEvidenceFor(
   return repairSourceUnitIdentities(batch, sourceUnit) as SemanticEvidenceBatch;
 }
 
-export function resolveIndexedUnits(input: {
+export async function resolveIndexedUnits(input: {
   allUnits: readonly IndexedSourceUnit[];
   resolvePaths: ReadonlySet<string>;
   evidence: readonly SemanticEvidenceBatch[];
   context: GenerationResolverContext;
   reporter?: ProgressReporter;
-}): Map<string, GraphResolutionFile> {
+  signal?: AbortSignal;
+}): Promise<Map<string, GraphResolutionFile>> {
+  const checkpoint = createIndexCancellationCheckpoint(input.signal);
   const result = new Map<string, GraphResolutionFile>();
   const sourceUnitKey = (unit: SourceUnitIdentity) => JSON.stringify([unit.repositoryId, unit.relativePath, unit.language]);
   const importedCallTargets = buildImportedCallTargets(input.allUnits, input.context.repositoryIdentity.id);
@@ -244,7 +248,10 @@ export function resolveIndexedUnits(input: {
   }
   let resolved = 0;
   const total = input.allUnits.filter((unit) => input.resolvePaths.has(unit.relativePath)).length;
+  input.reporter?.setProgress(0, total);
   for (let index = 0; index < input.allUnits.length; index += 1) {
+    const pending = checkpoint();
+    if (pending) await pending;
     const unit = input.allUnits[index];
     if (!unit) continue;
     if (!input.resolvePaths.has(unit.relativePath)) continue;
@@ -264,11 +271,16 @@ export function resolveIndexedUnits(input: {
           newTrace.push(event);
         },
         snapshot: () => input.context.diagnostics.snapshot(),
+        ...(input.context.diagnostics.hasUnsupportedStrategy ? {
+          hasUnsupportedStrategy: (strategy: ResolutionStrategyId) => input.context.diagnostics.hasUnsupportedStrategy!(strategy),
+        } : {}),
       },
     };
     const adapterRegistered = input.context.languageRegistry.some((adapter) => adapter.languages.includes(unit.facts.language));
     if (!adapterRegistered) {
       for (const site of sites) {
+        const pending = checkpoint();
+        if (pending) await pending;
         if (![...existingTrace, ...newTrace].some((event) => event.site.localId === site.localId && event.status === "unsupported")) {
           fileContext.diagnostics.add({ site, status: "unsupported", reason: "language_capability_unsupported" });
         }
@@ -278,8 +290,13 @@ export function resolveIndexedUnits(input: {
         decisions.push({ site, language: unit.facts.language, sourceUnit, edgeKind, evidenceIds: [], attemptedStrategies: [], resolutionVersion: input.context.resolutionVersion, status: "unsupported", reason: "language_capability_unsupported" });
       }
     } else {
+      // The repaired evidence batch is local to this file and is not mutated
+      // during resolution. Scope membership is shared, not site budgets/memos.
+      const scopedEvidenceMembership = sites.length > 0 ? createScopedEvidenceMembership(evidence, sourceUnit) : undefined;
       for (const site of sites) {
-        decisions.push(resolveSite({ facts: unit.facts, evidence, environment: input.context.typeEnvironment, context: fileContext }, site));
+        const pending = checkpoint();
+        if (pending) await pending;
+        decisions.push(resolveSite({ facts: unit.facts, evidence, environment: input.context.typeEnvironment, context: fileContext, scopedEvidenceMembership }, site));
       }
     }
     result.set(unit.relativePath, canonicalResolution({
@@ -307,10 +324,12 @@ function canonicalUnits(units: readonly IndexedSourceUnit[]): IndexedSourceUnit[
 }
 
 function canonicalResolution(value: GraphResolutionFile): GraphResolutionFile {
-  const decisions = [...new Map(value.decisions.map((item) => [canonicalJson(item), item])).values()]
-    .sort((left, right) => canonicalJson(left).localeCompare(canonicalJson(right)));
-  const trace = [...new Map(value.trace.map((item) => [canonicalJson(item), item])).values()]
-    .sort((left, right) => canonicalJson(left).localeCompare(canonicalJson(right)));
+  const canonicalEntries = <T>(items: readonly T[]): T[] =>
+    [...new Map(items.map((item) => [canonicalJson(item), item] as const))]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([, item]) => item);
+  const decisions = canonicalEntries(value.decisions);
+  const trace = canonicalEntries(value.trace);
   return { relativePath: value.relativePath, decisions, trace };
 }
 
@@ -332,12 +351,24 @@ export function assembleFactsGraph(
   reporter?: ProgressReporter,
   repositoryId?: string,
 ): CodeGraph {
+  return assembleFactsGraphInternal(repoPath, units, resolutionByFile, reporter, repositoryId, false);
+}
+
+function assembleFactsGraphInternal(
+  repoPath: string,
+  units: readonly IndexedSourceUnit[],
+  resolutionByFile: ReadonlyMap<string, GraphResolutionFile>,
+  reporter: ProgressReporter | undefined,
+  repositoryId: string | undefined,
+  alreadyCanonical: boolean,
+): CodeGraph {
   const repoId = repositoryId ?? getRepoId(canonicalRepositoryPath(path.resolve(repoPath)));
   const graph: CodeGraph = { nodes: [], edges: [] };
   const canonical = canonicalUnits(units);
   const files = new Set(canonical.map((unit) => unit.relativePath));
   const fileIds = new Map<string, string>();
   const symbols = new Map<string, string>();
+  const nodeIds = new Set<string>();
   const graphIdentityCounts = new Map<string, number>();
   const graphIdentityKey = (relativePath: string, kind: string, qualifiedName: string) =>
     JSON.stringify([relativePath, kind, qualifiedName]);
@@ -353,6 +384,7 @@ export function assembleFactsGraph(
   for (const unit of canonical) {
     const fileId = createGraphNodeId(repoId, unit.relativePath, "file", unit.relativePath);
     fileIds.set(unit.relativePath, fileId);
+    nodeIds.add(fileId);
     graph.nodes.push({ id: fileId, type: "file", name: unit.relativePath, file: unit.relativePath });
   }
   for (let index = 0; index < canonical.length; index += 1) {
@@ -366,8 +398,9 @@ export function assembleFactsGraph(
       if (!type) continue;
       const identity = factSymbolIdentity(repoId, unit.relativePath, unit.facts.language, fact);
       const id = createGraphNodeId(repoId, unit.relativePath, type, identity.qualifiedName);
-      if (!symbols.has(symbolIdentityKey(identity)) && !graph.nodes.some((node) => node.id === id)) {
+      if (!symbols.has(symbolIdentityKey(identity)) && !nodeIds.has(id)) {
         symbols.set(symbolIdentityKey(identity), id);
+        nodeIds.add(id);
         graph.nodes.push({ id, type, name: fact.name, qualifiedName: identity.qualifiedName, file: unit.relativePath, startLine: fact.range.startLine, endLine: fact.range.endLine });
         graph.edges.push({ from: fileId, to: id, type: "contains" });
       }
@@ -385,11 +418,18 @@ export function assembleFactsGraph(
       if (to) graph.edges.push({ from, to, type: "imports" });
     }
   }
+  const resolutionsByPath = new Map<string, GraphResolutionFile[]>();
+  for (const resolution of resolutionByFile.values()) {
+    if (!files.has(resolution.relativePath)) continue;
+    const group = resolutionsByPath.get(resolution.relativePath) ?? [];
+    group.push(alreadyCanonical ? resolution : canonicalResolution(resolution));
+    resolutionsByPath.set(resolution.relativePath, group);
+  }
+  const edgeKey = (from: string, to: string, type: string) => JSON.stringify([from, to, type]);
+  const edgeKeys = new Set(graph.edges.map((edge) => edgeKey(edge.from, edge.to, edge.type)));
   for (const unit of canonical) {
-    const resolution = [...resolutionByFile.values()]
-      .filter((item) => item.relativePath === unit.relativePath)
-      .map(canonicalResolution)
-      .sort((left, right) => canonicalJson(left).localeCompare(canonicalJson(right)))[0];
+    const resolution = resolutionsByPath.get(unit.relativePath)
+      ?.sort((left, right) => canonicalJson(left).localeCompare(canonicalJson(right)))[0];
     if (!resolution) continue;
     for (const decision of resolution.decisions) {
       if (decision.status !== "resolved") continue;
@@ -413,7 +453,11 @@ export function assembleFactsGraph(
       if (!hasUniqueGraphIdentity(sourceIdentity) || !hasUniqueGraphIdentity(decision.target)) continue;
       if (!sourceId || !targetId) continue;
       const type = decision.edgeKind;
-      if (!graph.edges.some((edge) => edge.from === sourceId && edge.to === targetId && edge.type === type)) graph.edges.push({ from: sourceId, to: targetId, type });
+      const key = edgeKey(sourceId, targetId, type);
+      if (!edgeKeys.has(key)) {
+        edgeKeys.add(key);
+        graph.edges.push({ from: sourceId, to: targetId, type });
+      }
     }
   }
   graph.nodes = [...new Map(graph.nodes.map((node) => [node.id, node])).values()].sort((left, right) => left.id.localeCompare(right.id));
@@ -541,6 +585,7 @@ export function buildCodeGraphWithResolutionFromFacts(
   resolutionPaths: readonly string[] | undefined,
   context: GenerationResolverContext,
   onPhaseTiming?: (phase: "resolveIndexedUnits" | "graphAssembly", elapsedMs: number) => void,
+  signal?: AbortSignal,
 ): Promise<FactsGraphBuildResult>;
 export function buildCodeGraphWithResolutionFromFacts(
   repoPath: string,
@@ -556,6 +601,7 @@ export async function buildCodeGraphWithResolutionFromFacts(
   resolutionPaths?: readonly string[],
   context?: GenerationResolverContext,
   onPhaseTiming?: (phase: "resolveIndexedUnits" | "graphAssembly", elapsedMs: number) => void,
+  signal?: AbortSignal,
 ): Promise<GraphBuildResult | FactsGraphBuildResult> {
   if (!context) return buildCodeGraphWithResolutionFromFactsLegacy(repoPath, units, reporter, repositoryId);
   const canonical = canonicalUnits(units);
@@ -564,16 +610,22 @@ export async function buildCodeGraphWithResolutionFromFacts(
     sourceUnit: sourceUnitForFacts(context.repositoryIdentity.id, unit.relativePath, unit.facts),
   })), context);
   const resolutionStartedAt = onPhaseTiming ? performance.now() : undefined;
-  const resolutionByFile = resolveIndexedUnits({
+  const resolutionByFile = await resolveIndexedUnits({
     allUnits: canonical,
     resolvePaths: new Set(resolutionPaths ?? canonical.map((unit) => unit.relativePath)),
     evidence,
     context,
     reporter,
+    signal,
   });
   if (resolutionStartedAt !== undefined) onPhaseTiming?.("resolveIndexedUnits", performance.now() - resolutionStartedAt);
+  reporter?.setTitle?.("Assembling code graph");
+  if (signal) await yieldIndexCancellation(signal);
   const assemblyStartedAt = onPhaseTiming ? performance.now() : undefined;
-  const graph = assembleFactsGraph(repoPath, canonical, resolutionByFile, undefined, repositoryId);
+  // resolveIndexedUnits produced one canonical record per canonical path.
+  // Keep external assembleFactsGraph callers on the original validation path.
+  const graph = assembleFactsGraphInternal(repoPath, canonical, resolutionByFile, undefined, repositoryId, true);
+  if (signal) await yieldIndexCancellation(signal);
   if (assemblyStartedAt !== undefined) onPhaseTiming?.("graphAssembly", performance.now() - assemblyStartedAt);
   return { graph, resolutionByFile };
 }

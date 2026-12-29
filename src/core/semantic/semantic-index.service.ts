@@ -1,3 +1,4 @@
+import { throwIfIndexCancelled } from "../indexing/index-cancellation.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 
@@ -58,7 +59,9 @@ export async function prepareSemanticCandidateFromFacts(
   embeddingProvider: EmbeddingProvider,
   vectorStore: VectorStore,
   reusableVectors: ReadonlyMap<string, readonly number[]> = new Map(),
+  signal?: AbortSignal,
 ): Promise<SemanticCandidate> {
+  throwIfIndexCancelled(signal);
   const providerIdentity = embeddingProviderIdentity(embeddingProvider);
   await vectorStore.ensureCollection(embeddingProvider.dimensions);
   const chunks = units.flatMap((unit) => codeChunksFromFacts(unit).flatMap(splitLargeSymbol).map((chunk) => ({
@@ -69,7 +72,9 @@ export async function prepareSemanticCandidateFromFacts(
   const batches = chunkArray(dirtyChunks, EMBEDDING_BATCH_SIZE);
   const vectorsByText = new Map(reusableVectors);
   for (const batch of batches) {
+    throwIfIndexCancelled(signal);
     const vectors = await embeddingProvider.embedBatch(batch.map(({ text }) => text));
+    throwIfIndexCancelled(signal);
     if (vectors.length !== batch.length) throw new Error(`Embedding batch mismatch: expected ${batch.length}, received ${vectors.length}`);
     for (let index = 0; index < batch.length; index += 1) {
       const item = batch[index], vector = vectors[index];

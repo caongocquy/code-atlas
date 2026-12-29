@@ -37,6 +37,40 @@
     { "name": "tree-sitter-python", "version": "0.25.0", "integrity": "sha512-eCmJx6zQa35GxaCtQD+wXHOhYqBxEL+bp71W/s3fcDMu06MrtzkVXR437dRrCrbrDbyLuUDJpAgycs7ncngLXw==" },
     { "name": "tree-sitter-rust", "version": "0.24.0", "integrity": "sha512-NWemUDf629Tfc90Y0Z55zuwPCAHkLxWnMf2RznYu4iBkkrQl2o/CHGB7Cr52TyN5F1DAx8FmUnDtCy9iUkXZEQ==" },
     { "name": "tree-sitter-swift", "version": "0.7.1", "integrity": "sha512-pneKVTuGamaBsqqqfB9BvNQjktzh/0IVPR54jLB5Fq/JTDQwYHd0Wo6pVyZ5jAYpbztzq+rJ/rpL9ruxTmSoKw==" },
-    { "name": "tree-sitter-typescript", "version": "0.23.2", "integrity": "sha512-e04JUUKxTT53/x3Uq1zIL45DoYKVfHH4CZqwgZhPg5qYROl5nQjV+85ruFzFGZxu+QeFVbRTPDRnqL9UbU4VeA==" }
+    {
+      "name": "tree-sitter-typescript",
+      "version": "0.23.2",
+      "integrity": "sha512-e04JUUKxTT53/x3Uq1zIL45DoYKVfHH4CZqwgZhPg5qYROl5nQjV+85ruFzFGZxu+QeFVbRTPDRnqL9UbU4VeA==",
+      "patch": {
+        "path": "parser-patches/typescript-import-types.patch.gz",
+        "sha256": "990b89cd4cb33125b7d7fdacc819c6ceeedcd89ab78f2f732ebb8dc28a6e20d5",
+        "grammarVersion": "0.23.2+codeatlas.import-types.1",
+        "generator": "tree-sitter-cli@0.24.4 (fc8c1863e2e5724a0c40bb6e6cfc8631bfe5908b), ABI 14",
+        "wasmFiles": [
+          "tree-sitter-typescript.wasm",
+          "tree-sitter-tsx.wasm"
+        ],
+        "before": {
+          "common/define-grammar.js": "c2ac6894e0db6164f56dc339788d9da2da60ce1f81d888e6b74a74fc81db818f",
+          "bindings/node/index.js": "b3bdc95667c309b13ffde9165aa27d3e1436ab957e99c7e5defa1eda699b0a1d",
+          "typescript/src/grammar.json": "99dc4b95424dff47c89acb50d5d3f25b081b07eaff43994b7881dccd4186b214",
+          "typescript/src/node-types.json": "c790a733fc756b54d4e54dceeb7d2d51e40d8b57136e70277753a75804cce3e3",
+          "typescript/src/parser.c": "74fe453edd70f4eae9af0a1050cbd7943d8971d59165b6aaebbaa0a0b716d1aa",
+          "tsx/src/grammar.json": "f98a7830b67be266c9e9effb673a5fc154ad6aa26f87f7c6d4a9191e09d8b357",
+          "tsx/src/node-types.json": "78b5789145286799a27a0a7ecc36cc1bcb151f94ec7fa631b248459867010c8c",
+          "tsx/src/parser.c": "1902cb53fa7ff5179df89b2eea863165e84c8cc866226419dc26921d8c055885"
+        },
+        "after": {
+          "common/define-grammar.js": "7b1a6ee66bb3feafbb83687926152bb381f85713249332fd2d6d2157bbb5608a",
+          "bindings/node/index.js": "a78260fe48f286e6841495566f57579564d5bdbcc761efdc2213c83fa47283ae",
+          "typescript/src/grammar.json": "312b067b27e71140bd44fa4217cf120cd9059c2d8740b52bf77136f920887982",
+          "typescript/src/node-types.json": "c7e410efddc348f9d3731d1e2d4b7444aaab35e6db5314cc0c31557404465479",
+          "typescript/src/parser.c": "1ec0e4696a21c390e63a267678f60b94c58181880d993fae0a8855850bde5276",
+          "tsx/src/grammar.json": "974a1218579c633c3e043c03b0de2be1464f37ba528b7b1254d250fb787fc2f9",
+          "tsx/src/node-types.json": "2995f7996a56b3f7fd95c77ef6d1a64d856070fc8c802f7aeb52f7c7263b8f14",
+          "tsx/src/parser.c": "d818a4a0a0a04a67edcebbd912711ee3747d01a38da65a3a533c4ffb7f366053"
+        }
+      }
+    }
   ]
 }

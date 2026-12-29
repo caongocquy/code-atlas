@@ -93,7 +93,7 @@ function matchedAliasPaths(config: FrameworkConfigFact | undefined, specifier: s
   return { matched: matches.length > 0, paths: [...new Set(matches)].sort() };
 }
 
-function importTarget(ctx: FrameworkAnalysisContext, file: string, specifier: string): { kind: "project" | "external" | "unknown"; paths: readonly string[]; configKeys: readonly string[] } {
+function importTarget(ctx: ReactAnalysisContext, file: string, specifier: string): { kind: "project" | "external" | "unknown"; paths: readonly string[]; configKeys: readonly string[] } {
   if (isRelativeImport(specifier)) return { kind: "project", paths: resolveImportCandidates(file, specifier), configKeys: [] };
   const { applicable, consulted } = configsForFile(ctx.config, file);
   const configKeys = consulted.map((item) => item.inputKey);
@@ -111,7 +111,7 @@ function importTarget(ctx: FrameworkAnalysisContext, file: string, specifier: st
     const base = path.posix.join(path.posix.dirname(item.relativePath), compiler.baseUrl);
     return [resolveImportCandidates(path.posix.join(base, "__config__.ts"), specifier)];
   });
-  if (baseUrls.length > 0 && baseUrls.some((candidates) => candidates.some((candidate) => ctx.graph.nodes.some((node) => node.type === "file" && node.file === candidate)))) {
+  if (baseUrls.length > 0 && baseUrls.some((candidates) => candidates.some((candidate) => ctx.lookup.rawFiles.has(candidate)))) {
     const variants = new Set(baseUrls.map((item) => JSON.stringify(item)));
     return variants.size === 1
       ? { kind: "project", paths: baseUrls[0]!, configKeys }
@@ -142,6 +142,44 @@ function canonicalGraphPath(value: string): string {
   return path.posix.normalize(value.replaceAll("\\", "/"));
 }
 
+
+type LookupNode = FrameworkAnalysisContext["graph"]["nodes"][number];
+
+function createReactLookup(ctx: FrameworkAnalysisContext) {
+  const rawNodes = new Map<string, LookupNode[]>();
+  const canonicalNodes = new Map<string, LookupNode[]>();
+  const rawFiles = new Set<string>();
+  const canonicalFileIds = new Map<string, Set<string>>();
+  const containmentParents = new Map<string, Set<string>>();
+  const canonicalFacts = new Map<string, MaterializedFileFacts[]>();
+  const append = <T>(map: Map<string, T[]>, key: string, item: T): void => {
+    let items = map.get(key);
+    if (!items) map.set(key, items = []);
+    items.push(item);
+  };
+  const add = (map: Map<string, Set<string>>, key: string, item: string): void => {
+    let items = map.get(key);
+    if (!items) map.set(key, items = new Set());
+    items.add(item);
+  };
+  // Group without deduping records: the original scans preserve graph/fact order
+  // and treat distinct records with the same canonical path as contenders.
+  for (const node of ctx.graph.nodes) {
+    const canonical = canonicalGraphPath(node.file);
+    append(rawNodes, node.file, node);
+    append(canonicalNodes, canonical, node);
+    if (node.type === "file") {
+      rawFiles.add(node.file);
+      add(canonicalFileIds, canonical, node.id);
+    }
+  }
+  for (const edge of ctx.graph.edges) if (edge.type === "contains") add(containmentParents, edge.to, edge.from);
+  for (const item of ctx.lookupFacts ?? ctx.facts) append(canonicalFacts, canonicalGraphPath(item.relativePath), item);
+  return { rawNodes, canonicalNodes, rawFiles, canonicalFileIds, containmentParents, canonicalFacts };
+}
+
+type ReactAnalysisContext = FrameworkAnalysisContext & { lookup: ReturnType<typeof createReactLookup> };
+
 type ImportedComponentTargets = {
   nodes: FrameworkAnalysisContext["graph"]["nodes"][number][];
   paths: Set<string>;
@@ -151,14 +189,14 @@ type ImportedComponentTargets = {
 const emptyImportedTargets = (): ImportedComponentTargets => ({ nodes: [], paths: new Set(), configKeys: new Set() });
 
 function verifiedLazyNamedExport(
-  ctx: FrameworkAnalysisContext,
+  ctx: ReactAnalysisContext,
   file: string,
   localName: string,
   visited: Set<string>,
   consulted: Set<string>,
 ): ImportedComponentTargets {
   const result = emptyImportedTargets();
-  const fileFacts = (ctx.lookupFacts ?? ctx.facts).find((item) => canonicalGraphPath(item.relativePath) === file)?.facts;
+  const fileFacts = ctx.lookup.canonicalFacts.get(file)?.[0]?.facts;
   if (!fileFacts || fileFacts.parseStatus !== "complete") return result;
   const rootScope = fileFacts.containmentScopes.find((item) => item.kind === "program")?.localId;
   const bindings = fileFacts.bindingSeeds.filter((item) => item.name === localName && item.bindingKind === "local" && item.ownerId === rootScope);
@@ -183,8 +221,8 @@ function verifiedLazyNamedExport(
   const helperTarget = importTarget(ctx, file, helperImports[0]!.moduleSpecifier);
   for (const key of helperTarget.configKeys) result.configKeys.add(key);
   if (helperTarget.kind !== "project") return result;
-  const helpers = helperTarget.paths.flatMap((candidate) => (ctx.lookupFacts ?? ctx.facts)
-    .filter((item) => canonicalGraphPath(item.relativePath) === candidate && item.facts.parseStatus === "complete"));
+  const helpers = helperTarget.paths.flatMap((candidate) => (ctx.lookup.canonicalFacts.get(candidate) ?? [])
+    .filter((item) => item.facts.parseStatus === "complete"));
   if (helpers.length !== 1) return result;
   const helper = helpers[0]!;
   const helperFacts = helper.facts;
@@ -212,7 +250,7 @@ function verifiedLazyNamedExport(
 }
 
 function exportedComponentTargets(
-  ctx: FrameworkAnalysisContext,
+  ctx: ReactAnalysisContext,
   filePath: string,
   exportName: string,
   visited = new Set<string>(),
@@ -225,17 +263,17 @@ function exportedComponentTargets(
   visited.add(visitKey);
   consulted.add(file);
 
-  const fileNodeIds = new Set(ctx.graph.nodes.filter((node) => node.type === "file" && canonicalGraphPath(node.file) === file).map((node) => node.id));
-  const localTargets = (name: string) => ctx.graph.nodes.filter((node) => node.type !== "file" && node.name === name && Boolean(node.qualifiedName)
-    && canonicalGraphPath(node.file) === file && ctx.graph.edges.some((edge) => edge.type === "contains" && fileNodeIds.has(edge.from) && edge.to === node.id));
-  const fileFacts = (ctx.lookupFacts ?? ctx.facts).find((item) => canonicalGraphPath(item.relativePath) === file);
+  const fileNodeIds = ctx.lookup.canonicalFileIds.get(file);
+  const localTargets = (name: string) => (ctx.lookup.canonicalNodes.get(file) ?? []).filter((node) => node.type !== "file" && node.name === name && Boolean(node.qualifiedName)
+    && [...(ctx.lookup.containmentParents.get(node.id) ?? [])].some((parent) => fileNodeIds?.has(parent)));
+  const fileFacts = ctx.lookup.canonicalFacts.get(file)?.[0];
   const matching = (fileFacts?.facts.exports ?? []).filter((item) => item.exportedName === exportName || (item.kind === "star" && item.exportedName === "*" && exportName !== "default"));
   if (matching.length === 0 && exportName !== "default") result.nodes.push(...localTargets(exportName));
   for (const item of matching) {
     if (item.moduleSpecifier) {
       for (const candidate of resolveImportCandidates(file, item.moduleSpecifier)) {
         const targetFile = canonicalGraphPath(candidate);
-        if (!ctx.graph.nodes.some((node) => node.type === "file" && canonicalGraphPath(node.file) === targetFile)) continue;
+        if (!ctx.lookup.canonicalFileIds.has(targetFile)) continue;
         const nextName = item.kind === "star" ? exportName : item.localName;
         if (!nextName) continue;
         const resolved = exportedComponentTargets(ctx, targetFile, nextName, visited, consulted);
@@ -257,7 +295,7 @@ function exportedComponentTargets(
 }
 
 function importedComponentTargets(
-  ctx: FrameworkAnalysisContext,
+  ctx: ReactAnalysisContext,
   files: readonly string[],
   exportName: string,
 ): ImportedComponentTargets {
@@ -384,7 +422,8 @@ function detect(ctx: Parameters<FrameworkSemanticAdapter["detect"]>[0]): readonl
   ];
 }
 
-function analyze(ctx: FrameworkAnalysisContext): { evidence: readonly FrameworkEvidence[]; dependencies: readonly { framework: "react" | "next"; scope: string; ownerPath: string; inputKeys: readonly string[]; lookupKeys: readonly string[]; complete: boolean }[] } {
+function analyze(context: FrameworkAnalysisContext): { evidence: readonly FrameworkEvidence[]; dependencies: readonly { framework: "react" | "next"; scope: string; ownerPath: string; inputKeys: readonly string[]; lookupKeys: readonly string[]; complete: boolean }[] } {
+  const ctx: ReactAnalysisContext = { ...context, lookup: createReactLookup(context) };
   const evidence: FrameworkEvidence[] = [];
   const dependencies = [] as { framework: "react" | "next"; scope: string; ownerPath: string; inputKeys: readonly string[]; lookupKeys: readonly string[]; complete: boolean }[];
   const scopedRoots = mappedNextScopes(ctx.config);
@@ -410,7 +449,7 @@ function analyze(ctx: FrameworkAnalysisContext): { evidence: readonly FrameworkE
     if (isPagesFile || routeMatch) dependencies.push({ framework: "next", scope: "root", ownerPath: nextFile,
       inputKeys: [inputKey, "facts:package.json", ...configInputs, NEXT_PAGES_CONVENTION_INPUT, ...shapeInputs], lookupKeys: [], complete: routeMatch ? (syntax?.complete ?? true) : true });
     if (!syntax) continue;
-    const localNodes = ctx.graph.nodes.filter((node) => node.file === materialized.relativePath);
+    const localNodes = ctx.lookup.rawNodes.get(materialized.relativePath) ?? [];
     const jsxNodes = syntax.nodes.filter((node) => node.kind === "jsx" && typeof node.name === "string" && node.name.length > 0);
     // Plain .ts files cannot contain JSX. A partial TypeScript parse without
     // React evidence is still reusable by the facts index; do not manufacture

@@ -41,11 +41,18 @@ export type ResolutionCandidate = {
   evidenceIds: readonly EvidenceId[];
 };
 
+export type ScopedEvidenceMembership = {
+  readonly evidence: SemanticEvidenceBatch;
+  readonly sourceUnit: SourceUnitIdentity;
+  has(id: string): boolean;
+};
+
 export type ResolverInput = {
   facts: ParsedFactsBlob;
   evidence: SemanticEvidenceBatch;
   environment: TypeEnvironment;
   context: GenerationResolverContext;
+  scopedEvidenceMembership?: ScopedEvidenceMembership;
 };
 
 const evidenceIds = (candidates: readonly ResolutionCandidate[]): readonly EvidenceId[] =>
@@ -96,7 +103,13 @@ function unsupportedLanguage(input: ResolverInput, attemptedStrategies: readonly
   const adapters = input.context.languageRegistry.filter((adapter) => adapter.languages.includes(input.facts.language));
   const diagnostic = input.evidence.diagnostics.find((item) => item.code === "language_capability_unsupported");
   if (diagnostic || adapters.length === 0) return "language_capability_unsupported";
-  const unsupportedStrategies = new Set(input.context.diagnostics.snapshot()
+  const diagnostics = input.context.diagnostics;
+  if (diagnostics.hasUnsupportedStrategy) {
+    return attemptedStrategies.length > 0 && attemptedStrategies.every((strategy) => diagnostics.hasUnsupportedStrategy!(strategy))
+      ? "language_capability_unsupported"
+      : undefined;
+  }
+  const unsupportedStrategies = new Set(diagnostics.snapshot()
     .filter((event) => event.status === "unsupported" && event.strategy)
     .map((event) => event.strategy));
   return attemptedStrategies.length > 0 && attemptedStrategies.every((strategy) => unsupportedStrategies.has(strategy))

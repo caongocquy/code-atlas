@@ -209,7 +209,7 @@ export const typescriptAdapter: LanguageAdapter = {
     runtimeVersion: "0.25.1",
     packageName: "tree-sitter-typescript",
     grammarName: "tree-sitter-typescript",
-    grammarVersion: "0.23.2",
+    grammarVersion: "0.23.2+codeatlas.import-types.1",
   },
   extractSymbols(root) {
     return extract(root, "typescript");
@@ -225,7 +225,7 @@ export const tsxAdapter: LanguageAdapter = {
     runtimeVersion: "0.25.1",
     packageName: "tree-sitter-typescript",
     grammarName: "tree-sitter-typescript",
-    grammarVersion: "0.23.2",
+    grammarVersion: "0.23.2+codeatlas.import-types.1",
   },
   extractSymbols(root) {
     return extract(root, "tsx");

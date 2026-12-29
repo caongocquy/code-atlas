@@ -258,4 +258,5 @@ export type ResolverTraceEvent = {
 export type ResolverTraceCollector = {
   add(event: ResolverTraceEvent): void;
   snapshot(): readonly ResolverTraceEvent[];
+  hasUnsupportedStrategy?(strategy: ResolutionStrategyId): boolean;
 };

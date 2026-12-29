@@ -1,6 +1,6 @@
 import type { FactLocalId } from "../../facts/facts.types.js";
 import { symbolIdentityKey, type ResolutionSiteIdentity, type SymbolIdentity } from "./identities.js";
-import type { ResolutionCandidate, ResolverInput } from "./decision.js";
+import type { ResolutionCandidate, ResolverInput, ScopedEvidenceMembership } from "./decision.js";
 import type {
   BindingEvidence,
   CapabilityLevel,
@@ -41,10 +41,18 @@ function known(type: TypeRef | undefined): SymbolIdentity | undefined {
   return type?.kind === "known" ? type.symbol : undefined;
 }
 
-function scopedEvidenceIds(input: ResolverInput, site: ResolutionSiteIdentity, ids: readonly string[]): readonly string[] {
-  const available = new Set(Object.values(input.evidence).flatMap((values) => Array.isArray(values)
-    ? values.filter((value): value is { evidenceId: string; sourceUnit: { repositoryId: string; relativePath: string; language: string } } => Boolean(value && typeof value === "object" && "evidenceId" in value && "sourceUnit" in value && sameSourceUnit(value.sourceUnit, site.sourceUnit))).map((value) => value.evidenceId)
+export function createScopedEvidenceMembership(evidence: ResolverInput["evidence"], sourceUnit: ResolutionSiteIdentity["sourceUnit"]): ScopedEvidenceMembership {
+  const available = new Set(Object.values(evidence).flatMap((values) => Array.isArray(values)
+    ? values.filter((value): value is { evidenceId: string; sourceUnit: { repositoryId: string; relativePath: string; language: string } } => Boolean(value && typeof value === "object" && "evidenceId" in value && "sourceUnit" in value && sameSourceUnit(value.sourceUnit, sourceUnit))).map((value) => value.evidenceId)
     : []));
+  return { evidence, sourceUnit, has: (id) => available.has(id) };
+}
+
+function scopedEvidenceIds(input: ResolverInput, site: ResolutionSiteIdentity, ids: readonly string[]): readonly string[] {
+  const prepared = input.scopedEvidenceMembership;
+  const available = prepared?.evidence === input.evidence && sameSourceUnit(prepared.sourceUnit, site.sourceUnit)
+    ? prepared
+    : createScopedEvidenceMembership(input.evidence, site.sourceUnit);
   return ids.filter((id) => available.has(id));
 }
 

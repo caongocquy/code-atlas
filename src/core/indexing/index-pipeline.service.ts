@@ -2,11 +2,12 @@ import { captureReactRouterOccupancy, type ReactRouterOccupancy } from "./react-
 import { readTerminalDependency, isTerminalSpecifier, type TerminalDependency } from "./terminal-dependencies.js";
 import fs from "node:fs/promises";
 import { acquireIndexWriterLock } from "./index-writer-lock.js";
+import { createIndexCancellationCheckpoint, IndexCancelledError, throwIfIndexCancelled, yieldIndexCancellation } from "./index-cancellation.js";
 import path from "node:path";
 import { createHash } from "node:crypto";
 
 import { GRAPH_INDEX_VERSION, LEXICAL_INDEX_VERSION, VECTOR_INDEX_VERSION } from "../../config/constants.js";
-import { decodeFacts } from "../facts/facts-codec.js";
+import { decodeFacts, encodeFacts } from "../facts/facts-codec.js";
 import { extractParsedFacts } from "../facts/facts-extractor.js";
 import { factBlobKey } from "../facts/facts-identity.js";
 import { buildCodeGraphWithResolutionFromFacts, normalizeFacts } from "../graph/build-graph.js";
@@ -332,11 +333,13 @@ class CacheWriteFailure extends Error {
 }
 
 function failure(error: unknown, activeGenerationId?: string): IndexFailure {
-  const kind = error instanceof SourceRaceError
-    ? "source_race"
-    : error instanceof CacheWriteFailure
-      ? "cache_write_failure"
-      : "infrastructure_failure";
+  const kind = error instanceof IndexCancelledError
+    ? "cancelled"
+    : error instanceof SourceRaceError
+      ? "source_race"
+      : error instanceof CacheWriteFailure
+        ? "cache_write_failure"
+        : "infrastructure_failure";
   return { kind, message: error instanceof Error ? error.message : String(error), ...(activeGenerationId ? { activeGenerationId } : {}) };
 }
 
@@ -455,10 +458,12 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
   let semanticCandidate: SemanticCandidate | undefined;
 
   try {
+    throwIfIndexCancelled(options.signal);
     const storedLexicalVersion = store.getVersion(repoId, "lexical");
     const graphVersionChanged = store.getVersion(repoId, "graph") !== GRAPH_INDEX_VERSION;
     const capabilities = options.includeSemantic ? ["graph", "lexical", "semantic"] as const : ["graph", "lexical"] as const;
-    const changes = await detectRepositoryChanges(repoPath, { store, repoId, capabilities: [...capabilities], versions: { graph: GRAPH_INDEX_VERSION, lexical: LEXICAL_INDEX_VERSION, semantic: VECTOR_INDEX_VERSION }, skipGit: options.skipGit, progress: options.progress, forceFullScan: operation === "reindex" || legacyRepository, onPhaseTiming: options.diagnosticTimings ? (phase, elapsedMs) => phaseTimer.record(phase, elapsedMs) : undefined });
+    const changes = await detectRepositoryChanges(repoPath, { store, repoId, capabilities: [...capabilities], versions: { graph: GRAPH_INDEX_VERSION, lexical: LEXICAL_INDEX_VERSION, semantic: VECTOR_INDEX_VERSION }, skipGit: options.skipGit, progress: options.progress, signal: options.signal, forceFullScan: operation === "reindex" || legacyRepository, onPhaseTiming: options.diagnosticTimings ? (phase, elapsedMs) => phaseTimer.record(phase, elapsedMs) : undefined });
+    if (options.signal) await yieldIndexCancellation(options.signal);
     recordIndexWork(counters, "filesScanned", changes.relativeFiles.length);
     recordIndexWork(counters, "filesHashed", changes.fileHashes.size);
     const previousManifest = store.getGenerationManifest(repoId);
@@ -542,28 +547,18 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
     const activeGraph = store.loadGraph(repoId);
     const graphProvenanceComplete = !activeGraph.edges.some((edge) =>
       ["calls", "references", "extends", "implements"].includes(edge.type) && edge.resolution === undefined);
-    const activeFramework = store.loadFramework(repoId);
     const mappedConfigInput = await acquireNextAppRootMap(repoPath, changes.fileHashes);
     const mappedConfigFact = mappedConfigInput ? materializeFrameworkConfig([mappedConfigInput])[0] : undefined;
-    const previousMappedConfig = activeFramework?.config.find(entry=>entry.kind==="next-app-root-map");
-    const mappedConfigChanged = JSON.stringify(mappedConfigFact) !== JSON.stringify(previousMappedConfig);
     const mappedConfigPaths = new Map((mappedConfigInput?.objectiveValues.applicationRoots as {configPath:string|null;moduleMode:"commonjs"|"module"}[]|undefined)?.flatMap(entry=>entry.configPath?[[entry.configPath,entry.moduleMode] as const]:[]) ?? []);
     const mappedInventory=await captureMappedNextRouteInventory(repoPath,mappedConfigInput);
     if(JSON.stringify(mappedInventory)!==JSON.stringify(expectedMappedNextRouteInventory(changes.fileHashes,mappedConfigInput)))throw new SourceRaceError("mapped Next route inventory");
 
+    const { snapshot: activeFramework, compatible: frameworkCompatible } = store.loadFrameworkForIncrementalValidation(
+      repoId, activeGenerationId, CURRENT_INDEX_VERSION_DOMAINS.frameworkResolutionVersion,
+    );
+    const previousMappedConfig = activeFramework?.config.find(entry=>entry.kind==="next-app-root-map");
+    const mappedConfigChanged = JSON.stringify(mappedConfigFact) !== JSON.stringify(previousMappedConfig);
     const legacyNextRoutes = [...legacyNextRouteOwners(activeFramework), ...untrackedNextConventionOwners(activeFramework, sourcePaths)];
-    // Evidence completeness is independent of snapshot usability. Published
-    // unsupported constructs stay incomplete and current until an input changes.
-    let frameworkCompatible = false;
-    if (activeGenerationId && activeFramework
-      && activeFramework.frameworkResolutionVersion === CURRENT_INDEX_VERSION_DOMAINS.frameworkResolutionVersion) {
-      try {
-        store.assertCandidateFrameworkComplete(repoId, activeGenerationId, activeFramework.frameworkResolutionVersion);
-        frameworkCompatible = true;
-      } catch {
-        // Missing/invalid materialization requires recovery, not no-op reuse.
-      }
-    }
     const versionCompatible = frameworkCompatible && graphProvenanceComplete && parserCompatible && previousManifest !== undefined && Object.entries(CURRENT_INDEX_VERSION_DOMAINS)
       .every(([key, value]) => previousManifest.versions[key as keyof typeof CURRENT_INDEX_VERSION_DOMAINS] === value)
       && previousManifest.versions.reliabilityVersion === RELIABILITY_VERSION
@@ -577,11 +572,13 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
       && previousTerminals !== undefined && terminalDirtyOwners.size === 0
       && manifestInputsCompatible && versionCompatible && semanticCompatible && lexicalDirtyPaths.size === 0
       && changes.addedFiles.length === 0 && changes.changedFiles.length === 0 && changes.deletedFiles.length === 0) {
+      if (options.signal) await yieldIndexCancellation(options.signal);
       for (const [relativePath, contentHash] of changes.fileHashes) {
         const kind = frameworkConfigKind(relativePath);
         if (kind) await acquireFrameworkConfig(repoPath, relativePath, kind, contentHash, undefined, mappedConfigPaths.get(relativePath));
       }
       if (JSON.stringify(await acquireNextAppRootMap(repoPath,changes.fileHashes))!==JSON.stringify(mappedConfigInput)||JSON.stringify(await captureMappedNextRouteInventory(repoPath,mappedConfigInput))!==JSON.stringify(mappedInventory)) throw new SourceRaceError("mapped Next route inventory");
+      throwIfIndexCancelled(options.signal);
       if (activeSemanticEnabled) store.refreshSemanticSidecar(repoId, activeGenerationId!);
       const graph = activeGraph;
       const plan = planInvalidation({ repositoryFiles: sourcePaths, currentFiles: new Map(sourcePaths.map((file) => [file, {
@@ -620,8 +617,10 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
     const currentFiles = new Map<string, { contentHash: string; language: SupportedLanguage }>();
     const sources = new Map<string, string>();
 
+    if (options.signal) await yieldIndexCancellation(options.signal);
     phaseTimer.start("parseFacts");
     for (const relativePath of changes.relativeFiles) {
+      throwIfIndexCancelled(options.signal);
       const adapter = getLanguageAdapter(relativePath);
       const contentHash = changes.fileHashes.get(relativePath);
       if (!adapter || !contentHash) continue;
@@ -642,8 +641,11 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
     const bindings: Array<{ repositoryId: string; relativePath: string; generationId: string; factBlobKey: FactBlobKey; contentHash: string; language: SupportedLanguage }> = [];
 
     let parsedFiles = 0;
-    options.progress?.update?.(`Parsing repository — 0/${currentFiles.size}`);
+    const parseCheckpoint = createIndexCancellationCheckpoint(options.signal);
+    options.progress?.update?.(`Parsing repository — 0/${currentFiles.size}`, true);
     for (const [relativePath, current] of currentFiles) {
+      const pending = parseCheckpoint();
+      if (pending) await pending;
       let source = sources.get(relativePath);
       const adapter = getLanguageAdapter(relativePath);
       if (source === undefined || !adapter) continue;
@@ -672,9 +674,10 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
       units.push({ relativePath, source, facts });
       bindings.push({ repositoryId: repoId, relativePath, generationId: "pending", factBlobKey: key, contentHash: facts.contentHash, language: current.language });
       parsedFiles += 1;
-      options.progress?.update?.(`Parsing repository — ${parsedFiles}/${currentFiles.size}`);
+      options.progress?.update?.(`Parsing repository — ${parsedFiles}/${currentFiles.size}`, parsedFiles === currentFiles.size);
     }
     phaseTimer.finish();
+    if (options.signal) await yieldIndexCancellation(options.signal);
 
     phaseTimer.start("resolutionPreparation");
     const directImporters = new Map<string, Set<string>>();
@@ -762,7 +765,7 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
     if (shouldRunScip && discovery.tool) {
       recordIndexWork(counters, "scipRuns");
       phaseTimer.start("scipEnrichment");
-      options.progress?.update?.("Enriching TypeScript/JavaScript bindings with SCIP");
+      options.progress?.update?.("Enriching TypeScript/JavaScript bindings with SCIP", true);
       try {
         scipEvidence = await (options.scipIndexer ?? localScipIndexer).index({ projectRoot: repoPath, repositoryId: repoId, tool: discovery.tool, units });
         if (!await scipInputsMatch(repoPath, units, scipConfigHashes, scipLockfileHashes)) {
@@ -776,14 +779,53 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
       phaseTimer.start("resolutionPreparation");
     }
     if (!shouldRunScip) recordIndexWork(counters, "scipReused");
-    if (scipStatus !== "ready") options.progress?.update?.("SCIP enrichment unavailable; continuing with parser-based resolution");
+    if (options.signal) await yieldIndexCancellation(options.signal);
+    if (scipStatus !== "ready") options.progress?.update?.("SCIP enrichment unavailable; continuing with parser-based resolution", true);
     const versions = { ...preliminaryVersions, scipStatus };
     const plan = makeInvalidationPlan(versions);
     if (requiresRepositoryResolution(plan) || graphVersionChanged || !parserCompatible || operation === "reindex" || (previousManifest && previousManifest.versions.schemaVersion !== versions.schemaVersion)) {
       plan.fullGraphResolution = true;
       plan.resolvePaths = [...currentFiles.keys()].sort();
     }
-    if (plan.fullGraphResolution) options.progress?.update?.(`Graph full fallback: ${operation === "reindex" ? "explicit reindex" : (graphVersionChanged ? "graph version changed" : !parserCompatible ? "parser identity changed" : plan.reasons.join(", ")) || "index compatibility"}`);
+    if (plan.fullGraphResolution) options.progress?.update?.(`Graph full fallback: ${operation === "reindex" ? "explicit reindex" : (graphVersionChanged ? "graph version changed" : !parserCompatible ? "parser identity changed" : plan.reasons.join(", ")) || "index compatibility"}`, true);
+
+    // A source-only edit may change lexical content while leaving every resolver
+    // fact byte-equivalent. Reuse the complete prior graph only when all changed
+    // source units provide that proof and nothing else requires resolution.
+    const changedSourcePaths = new Set(changes.changedFiles);
+    const unitsByPath = new Map(units.map(unit => [unit.relativePath, unit]));
+    const factIdenticalGraphInputs = !forceRebuild && !graphVersionChanged && parserCompatible
+      && graphProvenanceComplete && previousManifest !== undefined
+      && scipStatus === "unavailable" && previousManifest.versions.scipStatus === "unavailable"
+      && !requiresRepositoryResolution(plan) && !plan.derivedRebuild
+      && !changes.moduleConfigChanged && terminalDirtyOwners.size === 0
+      && changes.addedFiles.length === 0 && changes.deletedFiles.length === 0
+      && previousBindings.size === units.length && units.length === currentFiles.size
+      && changedSourcePaths.size > 0
+      && units.every(unit => {
+        const previous = previousBindings.get(unit.relativePath);
+        return previous !== undefined && (previous.contentHash !== unit.facts.contentHash) === changedSourcePaths.has(unit.relativePath);
+      })
+      && changes.changedFiles.every(file => {
+        const unit = unitsByPath.get(file);
+        const previous = previousBindings.get(file);
+        if (!unit || !previous || previous.contentHash === unit.facts.contentHash
+          || unit.facts.parseStatus !== "complete" || unit.facts.parserDiagnostics.length > 0) return false;
+        const prior = decodeFacts(store.getFactBlob(previous.factBlobKey), {
+          key: previous.factBlobKey,
+          contentHash: previous.contentHash,
+          language: unit.facts.language,
+          parserIdentity: unit.facts.parserIdentity,
+          factsVersion: unit.facts.factsVersion,
+          factsSchemaVersion: unit.facts.factsSchemaVersion,
+        });
+        return prior.kind === "hit" && encodeFacts({ ...prior.facts, contentHash: unit.facts.contentHash }) === encodeFacts(unit.facts);
+      });
+    if (factIdenticalGraphInputs) {
+      plan.resolvePaths = [];
+      plan.importersInvalidated = [];
+      plan.reasons = plan.reasons.filter(reason => reason !== "direct_importer");
+    }
 
     recordIndexWork(counters, "importersInvalidated", plan.importersInvalidated.length);
 
@@ -799,6 +841,7 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
         routeOccupancy.push({ ownerPath: unit.relativePath, specifier, snapshot });
       }
     }
+    if (options.signal) await yieldIndexCancellation(options.signal);
     const generation = createCandidateGeneration(repoId, activeGenerationId, { ...versions, reliabilityVersion: RELIABILITY_VERSION }, bindings);
     store.beginCandidateGeneration(generation);
     store.writeCandidateManifest(generation.manifest);
@@ -815,7 +858,7 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
       scipEvidenceBySite: groupScipEvidence(scipEvidence),
     });
     const graphCompatible = !requiresRepositoryResolution(plan)
-      && plan.parsePaths.length === 0
+      && (plan.parsePaths.length === 0 || factIdenticalGraphInputs)
       && plan.resolvePaths.length === 0
       && plan.removedPaths.length === 0
       && previousManifest !== undefined;
@@ -825,9 +868,10 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
       : await (options.progress
         ? options.progress.run(
           "Resolving language relationships",
-          (progressReporter) => buildCodeGraphWithResolutionFromFacts(repoPath, candidateInput.allUnits, progressReporter, repoId, candidateInput.scope.paths, resolverContext, options.diagnosticTimings ? (phase, elapsedMs) => phaseTimer.record(phase, elapsedMs) : undefined),
+          (progressReporter) => buildCodeGraphWithResolutionFromFacts(repoPath, candidateInput.allUnits, progressReporter, repoId, candidateInput.scope.paths, resolverContext, options.diagnosticTimings ? (phase, elapsedMs) => phaseTimer.record(phase, elapsedMs) : undefined, options.signal),
         )
-        : buildCodeGraphWithResolutionFromFacts(repoPath, candidateInput.allUnits, undefined, repoId, candidateInput.scope.paths, resolverContext, options.diagnosticTimings ? (phase, elapsedMs) => phaseTimer.record(phase, elapsedMs) : undefined));
+        : buildCodeGraphWithResolutionFromFacts(repoPath, candidateInput.allUnits, undefined, repoId, candidateInput.scope.paths, resolverContext, options.diagnosticTimings ? (phase, elapsedMs) => phaseTimer.record(phase, elapsedMs) : undefined, options.signal));
+    if (options.signal) await yieldIndexCancellation(options.signal);
     if (graphCompatible) {
       graph.graph.edges = graph.graph.edges.filter((edge) => edge.type !== "calls" && edge.type !== "references" && edge.type !== "extends" && edge.type !== "implements");
       rebindUnchangedSemanticEdges(graph.graph, previousGraph, candidateInput.allUnits, repoId, resolverContext.resolutionVersion, new Set());
@@ -848,6 +892,7 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
     recordIndexWork(counters, "filesResolved", persistedResolution.size);
     if (plan.fullGraphResolution && !graphCompatible) recordIndexWork(counters, "fullResolutionFallbacks");
     const reuseResolutionPaths = plan.reasons.some((reason) => reason === "resolution_version_changed" || reason === "scip_fingerprint_changed" || reason === "scip_status_changed") ? [] : plan.reusePaths;
+    if (options.signal) await yieldIndexCancellation(options.signal);
     phaseTimer.start("graphPersistence");
     const graphWrites = graphCompatible
       ? store.copyActiveGraphToCandidate(generation.id)
@@ -858,7 +903,8 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
     recordIndexWork(counters, "storageTransactions", graphWrites.transactions);
     phaseTimer.record("transactionCommit", graphWrites.transactionCommitMs);
     phaseTimer.finish();
-    options.progress?.update?.("Resolving framework relationships");
+    options.progress?.update?.("Resolving framework relationships", true);
+    if (options.signal) await yieldIndexCancellation(options.signal);
     const frameworkFacts = candidateInput.allUnits.map((unit) => ({ relativePath: unit.relativePath, facts: unit.facts }));
     const frameworkContextBase = {
       repositoryId: repoId,
@@ -892,13 +938,14 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
       frameworkResolutionVersion: CURRENT_INDEX_VERSION_DOMAINS.frameworkResolutionVersion!,
       topologyComplete: !requiresRepositoryResolution(plan) && operation !== "reindex",
     });
-    if (frameworkInvalidation.widened) options.progress?.update?.(`Framework full fallback: ${frameworkInvalidation.reasons.join(", ")}`);
+    if (frameworkInvalidation.widened) options.progress?.update?.(`Framework full fallback: ${frameworkInvalidation.reasons.join(", ")}`, true);
     const frameworkAnalyzePaths = expandFrameworkAnalyzePaths(previousFramework, new Set(frameworkInvalidation.analyzePaths));
     recordIndexWork(counters, "frameworkFilesResolved", frameworkAnalyzePaths.size);
     recordIndexWork(counters, "frameworkFilesReused", Math.max(0, frameworkInvalidation.reusePaths.length - Math.max(0, frameworkAnalyzePaths.size - frameworkInvalidation.analyzePaths.length)));
     phaseTimer.start("frameworkDetection");
     const detections = detectFrameworks(frameworkContextBase, builtinFrameworkAdapters);
     phaseTimer.finish();
+    if (options.signal) await yieldIndexCancellation(options.signal);
     phaseTimer.start("frameworkMaterialization");
     const frameworkMaterialization = frameworkAnalyzePaths.size === 0 && previousFramework
       ? { ...previousFramework, generationId: generation.id }
@@ -912,6 +959,7 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
       maxObservations: 10_000,
     } satisfies FrameworkAnalysisContext, builtinFrameworkAdapters);
     phaseTimer.finish();
+    if (options.signal) await yieldIndexCancellation(options.signal);
     phaseTimer.start("frameworkPersistence");
     if (frameworkAnalyzePaths.size === 0 && previousFramework) {
       const frameworkWrites = store.copyActiveFrameworkToCandidate(generation.id);
@@ -928,7 +976,8 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
     }
     phaseTimer.finish();
     if (versions.frameworkResolutionVersion) store.assertCandidateFrameworkComplete(repoId, generation.id, versions.frameworkResolutionVersion);
-    options.progress?.update?.("Writing index results");
+    options.progress?.update?.("Writing index results", true);
+    if (options.signal) await yieldIndexCancellation(options.signal);
     phaseTimer.start("lexicalBuild");
     const lexical: LexicalFileUpdate[] = units.filter((unit) => lexicalDirtyPaths.has(unit.relativePath)).map((unit) => ({ file: unit.relativePath, fileHash: unit.facts.contentHash, documents: toLexicalDocumentsFromFacts(repoId, unit) }));
     phaseTimer.finish();
@@ -956,6 +1005,7 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
       recordIndexWork(counters, "storageTransactions", copied.transactions);
       phaseTimer.record("transactionCommit", copied.transactionCommitMs);
     };
+    if (options.signal) await yieldIndexCancellation(options.signal);
     if (options.includeSemantic || activeSemanticEnabled) phaseTimer.start("semanticBuild");
     if (options.includeSemantic) {
       const providers = options.semanticProviders;
@@ -991,7 +1041,7 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
                 }
               }
             }
-            semanticCandidate = await prepareSemanticCandidateFromFacts(repoId, generation.id, dirtyUnits, providers.embeddingProvider, providers.vectorStore, reusableVectors);
+            semanticCandidate = await prepareSemanticCandidateFromFacts(repoId, generation.id, dirtyUnits, providers.embeddingProvider, providers.vectorStore, reusableVectors, options.signal);
             const semanticCopy = store.copyActiveSemanticVectorsToCandidate(generation.id, semanticReusePaths);
             recordIndexWork(counters, "semanticVectorsCopied", semanticCopy.vectorsCopied);
             recordIndexWork(counters, "storageTransactions", semanticCopy.transactions);
@@ -1006,6 +1056,7 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
             semantic.skippedFiles = semanticReusePaths.length;
           }
         } catch (error) {
+          throwIfIndexCancelled(options.signal);
           semanticFailure = error instanceof Error ? error.message : String(error);
           if (activeSemanticEnabled) {
             preserveSemantic();
@@ -1019,6 +1070,7 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
       semanticPreserved = true;
     }
     phaseTimer.finish();
+    if (options.signal) await yieldIndexCancellation(options.signal);
     if (semanticCandidate) {
       phaseTimer.start("semanticPersistence");
       const semanticWrites = store.writeCandidateSemanticVectors(generation.id, semanticCandidate.points);
@@ -1082,6 +1134,10 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
       ...plan.removedPaths,
       ...changes.deletedFiles,
     ])];
+    options.progress?.update?.("Publishing index", true);
+    // Deliver queued signals before final source revalidation; never insert
+    // an event-loop yield between the completed validation and publication.
+    if (options.signal) await yieldIndexCancellation(options.signal);
     for (const terminal of terminalDependencies) {
       if (JSON.stringify(await readTerminalDependency(repoPath, terminal.ownerPath, terminal.specifier)) !== JSON.stringify(terminal)) throw new SourceRaceError(terminal.relativePath);
     }
@@ -1100,6 +1156,8 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
       }
       if (JSON.stringify(await captureMappedNextRouteInventory(repoPath,mappedConfigInput))!==JSON.stringify(mappedInventory)) throw new SourceRaceError("mapped Next route inventory");
     }
+    // Do not interrupt the synchronous atomic generation publication.
+    throwIfIndexCancelled(options.signal);
     const publication = store.publishCandidateGeneration(generation.id, { requireGraph: true, requireLexical: true, terminalDependencies, semanticEnabled: semanticCandidate !== undefined || semanticPreserved, graphStaged: true, frameworkStaged: true, reliabilityStaged: true, lexicalStaged: true, semanticStaged: semanticCandidate !== undefined || semanticPreserved, deletedFiles, fileStates, versions: { graph: GRAPH_INDEX_VERSION, lexical: LEXICAL_INDEX_VERSION, ...(semanticCandidate ? { semantic: VECTOR_INDEX_VERSION } : {}) } });
     phaseTimer.record("metadataFileStates", publication.metadataFileStatesMs);
     phaseTimer.record("generationPublish", publication.generationPublishMs);
@@ -1154,8 +1212,12 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
 
 async function runPipeline(inputPath: string, operation: "index" | "sync" | "reindex", options: IndexPipelineOptions): Promise<IndexRunOutcome> {
   try {
+    throwIfIndexCancelled(options.signal);
     const release = await acquireIndexWriterLock(inputPath);
-    try { return await runPipelineLocked(inputPath, operation, options); }
+    try {
+      throwIfIndexCancelled(options.signal);
+      return await runPipelineLocked(inputPath, operation, options);
+    }
     finally { await release(); }
   } catch (error) {
     const repositoryId = getRepositoryIdentity(inputPath).id;

@@ -227,24 +227,92 @@ export function lookupImports(evidence: readonly SemanticEvidenceBatch[], module
   return unknown("unresolved_import", candidates);
 }
 
+function indexEvidence<T>(values: readonly T[], keyOf: (value: T) => string | undefined): Map<string, T[]> {
+  const index = new Map<string, T[]>();
+  for (const value of values) {
+    const key = keyOf(value);
+    if (key === undefined) continue;
+    const bucket = index.get(key) ?? [];
+    bucket.push(value);
+    index.set(key, bucket);
+  }
+  return index;
+}
+
+type IndexedOccurrence<T> = { ordinal: number; value: T };
+
+function orderedUnion<T>(groups: readonly (readonly IndexedOccurrence<T>[])[]): T[] {
+  // Deduplicate overlapping lookup branches by occurrence, not identity: the
+  // original filter preserves repeated records and stable equal-key ordering.
+  return [...new Map(groups.flatMap(group => group.map(entry => [entry.ordinal, entry.value] as const)))]
+    .sort(([left], [right]) => left - right)
+    .map(([, value]) => value);
+}
+
+function memberLookupKey(owner: TypeRef, member: string): string | undefined {
+  if (owner.kind === "known") return JSON.stringify([member, owner.kind, symbolIdentityKey(owner.symbol)]);
+  if (owner.kind === "named") return JSON.stringify([member, owner.kind, owner.name]);
+  return undefined;
+}
+
 export function createTypeEnvironment(input: TypeEnvironmentInput): TypeEnvironment {
   const bindings = indexBindings(input.evidence);
+  // These are immutable generation-local candidate buckets, not memoized lookup results.
+  // Keep the existing matcher, sorting and per-site budget semantics within each bucket.
+  const annotations = indexEvidence(input.evidence.flatMap(batch => batch.typeAnnotations), item => expressionMemoKey({ sourceUnit: item.sourceUnit, localId: item.subjectLocalId }));
+  const assignments = indexEvidence(input.evidence.flatMap(batch => batch.assignments), item => item.sourceExpression ? expressionMemoKey(item.sourceExpression) : undefined);
+  const members = indexEvidence(input.evidence.flatMap(batch => batch.members), item => memberLookupKey(item.ownerType, item.memberName));
+  const returns = indexEvidence(input.evidence.flatMap(batch => batch.returns), item => symbolIdentityKey(item.callable));
+  const inheritance = indexEvidence(input.evidence.flatMap(batch => batch.inheritance), item => item.subject.qualifiedName);
+  const importOccurrences = input.evidence.flatMap(batch => batch.imports).map((value, ordinal) => ({ value, ordinal }));
+  const importsByModule = indexEvidence(importOccurrences, item => item.value.module?.normalizedName);
+  const importsBySpecifier = indexEvidence(importOccurrences, item => item.value.specifier);
+  const importsByPath = indexEvidence(importOccurrences, item => item.value.resolvedPath);
+  const importsByEvidenceId = indexEvidence(importOccurrences, item => item.value.evidenceId);
+  const symbolOccurrences = input.symbols.map((value, ordinal) => ({ value, ordinal }));
+  const symbolsByName = indexEvidence(symbolOccurrences, item => item.value.qualifiedName);
+  const symbolsByPath = indexEvidence(symbolOccurrences, item => item.value.relativePath);
+  const empty: SemanticEvidenceBatch = {
+    bindings: [], imports: [], exports: [], typeAnnotations: [], constructors: [], assignments: [],
+    parameters: [], returns: [], members: [], inheritance: [], implementations: [], aliases: [], modules: [],
+    calls: [], diagnostics: input.evidence.flatMap(batch => batch.diagnostics),
+  };
+  const slice = (selected: Partial<SemanticEvidenceBatch>): readonly SemanticEvidenceBatch[] => [{ ...empty, ...selected }];
   const root = (budget: BudgetLedger, resolverMemo: ResolverMemo): TypeEnvironment => {
     const memo = generationScopedMemo(input.generationId, resolverMemo);
     return {
       fork: root,
       lookupBinding: (scope, name) => lookupInnermost(bindings, scope, name, budget),
-      inferType: (expression) => inferFromEvidence(input.evidence, expression, budget, memo),
-      resolveMember: (owner, member) => lookupMembers(input.evidence, owner, member, budget),
-      resolveReturn: (callable) => lookupReturns(input.evidence, callable, budget),
-      resolveInheritance: (type) => lookupInheritance(input.evidence, type, budget),
+      inferType: (expression) => {
+        const key = expressionMemoKey(expression);
+        return inferFromEvidence(slice({ typeAnnotations: annotations.get(key) ?? [], assignments: assignments.get(key) ?? [] }), expression, budget, memo);
+      },
+      resolveMember: (owner, member) => {
+        const key = memberLookupKey(owner, member);
+        return lookupMembers(slice({ members: key === undefined ? [] : members.get(key) ?? [] }), owner, member, budget);
+      },
+      resolveReturn: (callable) => lookupReturns(slice({ returns: returns.get(symbolIdentityKey(callable)) ?? [] }), callable, budget),
+      resolveInheritance: (type) => {
+        const name = qualifiedTypeName(type);
+        return lookupInheritance(slice({ inheritance: name === undefined ? [] : inheritance.get(name) ?? [] }), type, budget);
+      },
       resolveImport: (module) => {
-        const result = lookupImports(input.evidence, module, budget);
+        const candidates = orderedUnion([
+          importsByModule.get(module.normalizedName) ?? [],
+          importsBySpecifier.get(module.normalizedName) ?? [],
+          module.relativePath === undefined ? [] : importsByPath.get(module.relativePath) ?? [],
+        ]);
+        const result = lookupImports(slice({ imports: candidates }), module, budget);
         if (result.status !== "unknown") return result;
-        const imports = input.evidence.flatMap((batch) => batch.imports).filter((item) =>
-          result.evidenceIds.includes(item.evidenceId) && (item.localName || item.importedName));
-        const symbols = input.symbols.filter((candidate) => imports.some((item) =>
-          candidate.qualifiedName === (item.importedName ?? item.localName) || candidate.relativePath === item.resolvedPath));
+        const imports = orderedUnion(result.evidenceIds.map(id => importsByEvidenceId.get(id) ?? []))
+          .filter(item => item.localName || item.importedName);
+        const symbols = orderedUnion(imports.flatMap(item => {
+          const name = item.importedName ?? item.localName;
+          return [
+            name === undefined ? [] : symbolsByName.get(name) ?? [],
+            item.resolvedPath === undefined ? [] : symbolsByPath.get(item.resolvedPath) ?? [],
+          ];
+        }));
         return symbols.length > 0 ? found(symbols, imports) : result;
       },
     };
