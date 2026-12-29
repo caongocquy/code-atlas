@@ -52,14 +52,20 @@ jobs:
       contents: read
     outputs:
       changed: ${{ steps.paths.outputs.changed }}
+      route: ${{ steps.paths.outputs.route }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.3'
       - id: paths
         shell: bash
         env:
           EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_REF: ${{ github.ref }}
         run: |
           base="$EVENT_BASE"
           if [[ -z "$base" || "$base" =~ ^0+$ ]]; then
@@ -69,7 +75,7 @@ jobs:
           # Receipt-only changes use cross-platform contract tests above.
           # Keep all other CA-01 changes on the protected native qualification path.
           # Keep a single qualification matcher and verify test-only routing.
-          ca01_pattern='^(src/adapters/mcp/|src/core/graph/|test/phase0-incremental\.test\.ts$|test/ca01-|eval/mcp/|scripts/(ca01-|run-ca01-|compare-ca01-)|docs/ca01-|\.github/workflows/tree-sitter-installation\.yml$)'
+          ca01_pattern='^(src/adapters/mcp/|src/core/graph/|test/phase0-incremental\.test\.ts$|test/ca01-|test/fixtures/ca01-parser-aware-v1\.json$|eval/mcp/|scripts/(ca01-|run-ca01-|compare-ca01-)|docs/ca01-|\.github/workflows/(tree-sitter-installation\.yml|ca01-parser-aware-qualification\.yml)$)'
           if ! printf '%s\n' 'test/phase0-incremental.test.ts' | grep -Eq "$ca01_pattern"; then
             echo 'CA-01 routing regression: incremental test-only change must qualify' >&2
             exit 1
@@ -81,16 +87,26 @@ jobs:
           if grep -Ev '^(scripts/aggregate-ca01-v170-receipts\.mjs|test/ca01-v170-receipts\.test\.mjs|\.github/workflows/phase14b-parser-platform\.yml)$' "$RUNNER_TEMP/ca01-paths.txt" \
             | grep -Eq "$ca01_pattern"; then
             echo 'changed=true' >> "$GITHUB_OUTPUT"
+            route=$(node scripts/ca01-parser-aware-qualification.mjs route "$EVENT_NAME" "$EVENT_BASE" "$EVENT_REF") || exit 1
+            case "$route" in historical|parser-aware) ;; *) exit 1;; esac
+            echo "route=$route" >> "$GITHUB_OUTPUT"
           else
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           fi
 
   ca01-qualification:
     needs: ca01-paths
-    if: needs.ca01-paths.outputs.changed == 'true'
+    if: needs.ca01-paths.outputs.changed == 'true' && needs.ca01-paths.outputs.route == 'historical'
     permissions:
       contents: read
     uses: ./.github/workflows/tree-sitter-installation.yml
     with:
       assemble_only: true
       ca01: true
+
+  ca01-parser-aware:
+    needs: ca01-paths
+    if: needs.ca01-paths.outputs.changed == 'true' && needs.ca01-paths.outputs.route == 'parser-aware'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ca01-parser-aware-qualification.yml

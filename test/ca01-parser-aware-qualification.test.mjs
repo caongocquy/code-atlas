@@ -42,7 +42,7 @@ test('role manifests reject swaps, unexpected source provenance, missing/duplica
 test('separate workflow pins both native roles, exact 4x2 matrix, keeps historical gate',()=>{
  const wf=readFileSync(new URL('../.github/workflows/ca01-parser-aware-qualification.yml',import.meta.url),'utf8');
  const native=readFileSync(new URL('../.github/workflows/tree-sitter-installation.yml',import.meta.url),'utf8');
- assert.match(wf,/git rev-parse refs\/remotes\/origin\/master/);
+ assert.match(wf,/ca01-parser-aware-qualification\.mjs route/);
  assert.match(wf,/artifact_prefix: ca01-pa-baseline-/);assert.match(wf,/artifact_prefix: ca01-pa-candidate-/);
  assert.match(wf,new RegExp(`ref: ${policy.baseline}`));assert.match(wf,new RegExp(`ref: ${policy.candidate}`));
  for(const runner of ['macos-15','macos-15-intel','ubuntu-22.04','windows-2022']) assert.ok(wf.includes(`runner: ${runner}\n`));
@@ -58,4 +58,36 @@ test('separate workflow pins both native roles, exact 4x2 matrix, keeps historic
 test('reject incomplete or expanded test file inventories even when event summary is green',()=>{
  const expected=['test/a.test.ts','test/b.test.ts']; verifyInventory(expected,expected);
  assert.throws(()=>verifyInventory(expected,expected.slice(1)));assert.throws(()=>verifyInventory(expected,[...expected,'test/untracked.test.ts']));
+});
+
+test('routing selects parser-aware only for the exact approved product pair and control delta', async()=>{
+ const {selectQualificationRoute}=await import('../scripts/ca01-parser-aware-qualification.mjs');
+ const control='9cd91aacbafa7b44c96a0849dfe6e5411a0f8202';
+ const context={event:'pull_request',base:policy.baseline,head:control,master:policy.baseline,ref:'refs/pull/68/merge',candidateAncestor:true,baseAncestor:true,controlChanges:[]};
+ assert.equal(selectQualificationRoute(context),'parser-aware');
+ assert.equal(selectQualificationRoute({...context,event:'workflow_dispatch',base:''}),'parser-aware');
+ const merged={...context,event:'push',ref:'refs/heads/master',head:'1'.repeat(40),master:'1'.repeat(40),candidateAncestor:false};
+ assert.equal(selectQualificationRoute(merged),'parser-aware');
+ for(const bad of [
+  {...context,base:'0'.repeat(40)}, {...context,master:'0'.repeat(40)}, {...context,candidateAncestor:false},
+  {...context,baseAncestor:false}, {...context,controlChanges:['src/cli.ts']},
+  {...context,controlChanges:['test/fixtures/ca01-parser-aware-v1.json']},
+  {...context,controlChanges:['.github/workflows/tree-sitter-installation.yml']},
+  {...context,event:'push',ref:'refs/heads/feature'}, {...merged,master:policy.baseline},
+  {...merged,base:'0'.repeat(40)}, {...context,event:'pull_request_target'},
+ ]) assert.equal(selectQualificationRoute(bad),'historical');
+ assert.equal(selectQualificationRoute({...context,controlChanges:['.github/workflows/phase14b-parser-platform.yml','docs/ca01-parser-aware-qualification.md']}),'parser-aware');
+});
+
+test('Phase14B routes the exact pair to reusable parser-aware qualification; other changes retain historical qualification',()=>{
+ const phase=readFileSync(new URL('../.github/workflows/phase14b-parser-platform.yml',import.meta.url),'utf8');
+ const wf=readFileSync(new URL('../.github/workflows/ca01-parser-aware-qualification.yml',import.meta.url),'utf8');
+ assert.match(phase,/ca01-qualification:[\s\S]*?if: .*changed == 'true'.*route == 'historical'[\s\S]*?ca01: true/);
+ assert.match(phase,/ca01-parser-aware:[\s\S]*?if: .*changed == 'true'.*route == 'parser-aware'[\s\S]*?uses: \.\/\.github\/workflows\/ca01-parser-aware-qualification\.yml/);
+ assert.ok(phase.includes('test/fixtures/ca01-parser-aware-v1\\.json$'));
+ assert.ok(phase.includes('ca01-parser-aware-qualification\\.yml'));
+ assert.match(wf,/workflow_call:/);
+ assert.doesNotMatch(wf,/^ {2}pull_request:/m);
+ assert.match(wf,/route/);
+ assert.match(wf,/summary:\s+needs: qualify/);
 });

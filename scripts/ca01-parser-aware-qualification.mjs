@@ -89,6 +89,41 @@ export function verifyRoleManifests(old, next, contract = policy) {
 }
 
 const git = (root, ...args) => execFileSync('git',['-C',root,...args],{encoding:'utf8'}).trim();
+
+const controlAnchor = '9cd91aacbafa7b44c96a0849dfe6e5411a0f8202';
+const routeControlPaths = new Set([
+  '.github/workflows/phase14b-parser-platform.yml',
+  '.github/workflows/ca01-parser-aware-qualification.yml',
+  'scripts/ca01-parser-aware-qualification.mjs',
+  'test/ca01-parser-aware-qualification.test.mjs',
+  'docs/ca01-parser-aware-qualification.md',
+]);
+
+// The historical contract is the default; only the reviewed immutable product
+// pair and a narrow controller delta may select the parser-aware workflow.
+export function selectQualificationRoute({event,base,head,master,ref,candidateAncestor,baseAncestor,controlChanges}) {
+  if (!baseAncestor || !Array.isArray(controlChanges) || controlChanges.some(file => !routeControlPaths.has(file))) return 'historical';
+  if (event === 'pull_request' && base === policy.baseline && master === policy.baseline && candidateAncestor) return 'parser-aware';
+  if (event === 'workflow_dispatch' && master === policy.baseline && candidateAncestor) return 'parser-aware';
+  if (event === 'push' && ref === 'refs/heads/master' && base === policy.baseline && head === master) return 'parser-aware';
+  return 'historical';
+}
+
+function qualificationRoute(event,base,ref) {
+  const head = git('.', 'rev-parse', 'HEAD');
+  const master = git('.', 'rev-parse', 'refs/remotes/origin/master');
+  const ancestor = revision => {
+    try { git('.', 'merge-base', '--is-ancestor', revision, head); return true; }
+    catch { return false; }
+  };
+  // --no-renames prevents an allowed destination obscuring an unapproved deletion.
+  let controlChanges;
+  try {
+    controlChanges = execFileSync('git',['diff','--name-only','--no-renames','-z',controlAnchor,head],{encoding:'utf8',stdio:['ignore','pipe','ignore']}).split('\0').filter(Boolean);
+  } catch { return 'historical'; }
+  return selectQualificationRoute({event,base,head,master,ref,candidateAncestor:ancestor(policy.candidate),baseAncestor:ancestor(policy.baseline),controlChanges});
+}
+
 export function verifySources(baseRoot,candidateRoot) {
   const roots = {baseline:baseRoot,candidate:candidateRoot};
   for (const [role,root] of Object.entries(roots)) {
@@ -119,6 +154,10 @@ const read = file => JSON.parse(readFileSync(file,'utf8'));
 const records = prefix => readFileSync(`${prefix}.jsonl`,'utf8').trim().split(/\r?\n/).map(line=>JSON.parse(line));
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const [command,baseRoot,candidateRoot,evidence,node,platform,arch] = process.argv.slice(2);
+  if (command === 'route') {
+    process.stdout.write(qualificationRoute(baseRoot,candidateRoot,evidence) + "\n");
+    process.exit(0);
+  }
   assert.ok(baseRoot && candidateRoot && evidence,'Missing exact role/evidence roots');
   verifySources(baseRoot,candidateRoot);
   if (command === 'verify') {
