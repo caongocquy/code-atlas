@@ -279,3 +279,32 @@
    [1725] = {.lex_state = 125, .external_lex_state = 2},
    [1726] = {.lex_state = 125, .external_lex_state = 2},
    [1727] = {.lex_state = 125, .external_lex_state = 5},
+--- a/src/scanner.c
++++ b/src/scanner.c
+@@ -149,10 +149,16 @@
+     skip(lexer);
+ 
+     if (scan_whitespace_and_comments(lexer, scanned_comment, true) == REJECT) {
+-        return false;
++        // A line break before a regex can terminate a statement when the
++        // parser state cannot accept a left-hand expression continuation.
++        return comment_condition;
+     }
+ 
+     switch (lexer->lookahead) {
++        case '[':
++        case '(':
++            return comment_condition;
++
+         case '`':
+         case ',':
+         case ':':
+@@ -162,8 +168,6 @@
+         case '>':
+         case '<':
+         case '=':
+-        case '[':
+-        case '(':
+         case '?':
+         case '^':
+         case '|':

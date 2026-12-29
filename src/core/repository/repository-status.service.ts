@@ -35,6 +35,8 @@ import {
 import { detectChangeDetectionMode } from "../indexing/change-detector.js";
 import { scanModuleConfigFiles } from "../indexing/filesystem-change-detector.js";
 import { CURRENT_INDEX_VERSION_DOMAINS } from "./index-version.js";
+import { factBlobKey } from "../facts/facts-identity.js";
+import { parserMetadata } from "../graph/parsers/code-parser.js";
 import type { LanguageId } from "../graph/parsers/types.js";
 import {
   getLanguageAdapter,
@@ -233,6 +235,7 @@ function capabilityFromFiles(
   metadata: IndexMetadata | undefined,
   currentVersion: string,
   hashes: Map<string, string>,
+  parserChanged: boolean,
 ): CapabilitySummary {
   const itemCount = Array.from(states.values()).reduce(
     (total, state) => total + state.itemCount,
@@ -259,7 +262,7 @@ function capabilityFromFiles(
     state = "not_indexed";
   } else if (staleState) {
     state = "stale";
-  } else if (metadata?.version !== currentVersion || hasChanges(hashes, readyStates)) {
+  } else if (metadata?.version !== currentVersion || parserChanged || hasChanges(hashes, readyStates)) {
     state = "stale";
   } else if (states.size > 0 && readyStates.size === states.size) {
     state = "ready";
@@ -281,11 +284,12 @@ async function getSemanticCapability(
   hashes: Map<string, string>,
   store: AtlasStore,
   providers: RepositoryStatusProviders,
+  parserChanged: boolean,
   semanticConfig?: SemanticConfig,
 ): Promise<CapabilitySummary> {
   const metadata = store.getMetadata(repoId, "semantic");
   const states = store.getFileCapabilityStates(repoId, "semantic");
-  const base = capabilityFromFiles(states, metadata, VECTOR_INDEX_VERSION, hashes);
+  const base = capabilityFromFiles(states, metadata, VECTOR_INDEX_VERSION, hashes, parserChanged);
   const provider = providers.embeddingProvider;
   const configuration = { configured: semanticConfig !== undefined, enabled: semanticConfig?.enabled ?? false };
 
@@ -376,6 +380,7 @@ async function getCapabilitySummaries(
   semanticHashes: Map<string, string>,
   store: AtlasStore,
   providers: RepositoryStatusProviders,
+  parserChanged: boolean,
   semanticConfig?: SemanticConfig,
 ): Promise<RepositoryStatus["capabilities"]> {
   const graphStates = store.getFileCapabilityStates(repoId, "graph");
@@ -388,14 +393,16 @@ async function getCapabilitySummaries(
       store.getMetadata(repoId, "graph"),
       GRAPH_INDEX_VERSION,
       graphHashes,
+      parserChanged,
     ),
     lexical: capabilityFromFiles(
       lexicalStates,
       store.getMetadata(repoId, "lexical"),
       LEXICAL_INDEX_VERSION,
       hashes,
+      parserChanged,
     ),
-    semantic: await getSemanticCapability(repoId, semanticHashes, store, providers, semanticConfig),
+    semantic: await getSemanticCapability(repoId, semanticHashes, store, providers, parserChanged, semanticConfig),
     reranker: await getRerankerCapability(repoId, store, providers),
   };
 }
@@ -440,12 +447,23 @@ export async function getRepositoryStatus(
       configuredProviders = await createConfiguredProviders(repoPath, { readOnly: true });
     }
     const effectiveProviders = configuredProviders ? { ...configuredProviders, ...providers } : providers;
+    // Compare the active generation's fact identities without reading source again.
+    const parserChanged = store.getGenerationManifest(repoId)?.files.some(binding => {
+      if (!current.source.has(binding.relativePath)) return false;
+      const adapter = getLanguageAdapter(binding.relativePath)!;
+      return binding.factBlobKey !== factBlobKey({
+        contentHash: binding.contentHash, language: adapter.language, parserIdentity: parserMetadata(adapter),
+        factsVersion: CURRENT_INDEX_VERSION_DOMAINS.factsVersion,
+        factsSchemaVersion: CURRENT_INDEX_VERSION_DOMAINS.factsSchemaVersion,
+      });
+    }) ?? false;
     const graph = await getGraphStatus(
       repoId,
       path.join(repoPath, ".codeatlas", "atlas.db"),
       graphHashes,
       store.getMetadata(repoId, "graph"),
       store,
+      parserChanged,
     );
     const capabilities = await getCapabilitySummaries(
       repoId,
@@ -454,6 +472,7 @@ export async function getRepositoryStatus(
       current.source,
       store,
       effectiveProviders,
+      parserChanged,
       semanticConfig,
     );
     const vector = await getVectorStatus(
@@ -463,6 +482,7 @@ export async function getRepositoryStatus(
       store.getMetadata(repoId, "semantic"),
       store.getFileCapabilityStates(repoId, "semantic"),
       capabilities.semantic.state,
+      parserChanged,
       effectiveProviders.vectorStore,
     );
     const frameworkSnapshot = store.loadFramework(repoId);
@@ -507,6 +527,7 @@ async function getVectorStatus(
   metadata: IndexMetadata | undefined,
   capabilityStates: Map<string, { fileHash?: string; state: string }>,
   semanticState: CapabilityState,
+  parserChanged: boolean,
   vectorStore?: VectorStore,
 ): Promise<RepositoryStatus["vector"]> {
   const base = {
@@ -542,7 +563,7 @@ async function getVectorStatus(
     const semanticCanSync = semanticState !== "not_configured" &&
       semanticState !== "unavailable" && semanticState !== "disabled";
     const isStale = hasPersistedIndex && (
-      metadata?.version !== VECTOR_INDEX_VERSION || hasChanges(hashes, readyStates)
+      metadata?.version !== VECTOR_INDEX_VERSION || parserChanged || hasChanges(hashes, readyStates)
     );
     const needsSync = semanticCanSync && isStale;
     const status = !hasPersistedIndex
@@ -575,6 +596,7 @@ async function getGraphStatus(
   hashes: Map<string, string>,
   metadata: IndexMetadata | undefined,
   store: AtlasStore,
+  parserChanged: boolean,
 ): Promise<RepositoryStatus["graph"]> {
   const base = {
     currentVersion: GRAPH_INDEX_VERSION,
@@ -615,7 +637,7 @@ async function getGraphStatus(
       references: graph.edges.filter((edge) => edge.type === "references").length,
       contains: graph.edges.filter((edge) => edge.type === "contains").length,
   };
-  const needsRebuild = base.needsRebuild || hasChanges(hashes, states);
+  const needsRebuild = base.needsRebuild || parserChanged || hasChanges(hashes, states);
 
   return {
     ...base,

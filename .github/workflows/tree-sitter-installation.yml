@@ -18,6 +18,10 @@ on:
         type: boolean
         required: false
         default: false
+      artifact_prefix:
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -89,7 +93,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: parser-prebuild-${{ matrix.tuple }}
+          name: ${{ inputs.artifact_prefix }}parser-prebuild-${{ matrix.tuple }}
           path: .parser-build/${{ matrix.tuple }}/
           include-hidden-files: true
           if-no-files-found: error
@@ -108,19 +112,19 @@ jobs:
           node-version: 22.23.3
       - uses: actions/download-artifact@v4
         with:
-          name: parser-prebuild-darwin-arm64
+          name: ${{ inputs.artifact_prefix }}parser-prebuild-darwin-arm64
           path: .parser-build/darwin-arm64
       - uses: actions/download-artifact@v4
         with:
-          name: parser-prebuild-darwin-x64
+          name: ${{ inputs.artifact_prefix }}parser-prebuild-darwin-x64
           path: .parser-build/darwin-x64
       - uses: actions/download-artifact@v4
         with:
-          name: parser-prebuild-linux-x64
+          name: ${{ inputs.artifact_prefix }}parser-prebuild-linux-x64
           path: .parser-build/linux-x64
       - uses: actions/download-artifact@v4
         with:
-          name: parser-prebuild-win32-x64
+          name: ${{ inputs.artifact_prefix }}parser-prebuild-win32-x64
           path: .parser-build/win32-x64
       - name: Install pinned package dependencies
         shell: bash
@@ -150,7 +154,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: code-atlas-parser-consumer-package
+          name: ${{ inputs.artifact_prefix }}code-atlas-parser-consumer-package
           path: |
             .artifact/*.tgz
             .evidence/*.log
@@ -191,7 +195,7 @@ jobs:
           node-version: ${{ matrix.node }}
       - uses: actions/download-artifact@v4
         with:
-          name: code-atlas-parser-consumer-package
+          name: ${{ inputs.artifact_prefix }}code-atlas-parser-consumer-package
           path: .consumer-artifact
       - name: Select the packed package
         shell: bash
@@ -256,19 +260,19 @@ jobs:
           node-version: 24.21.0
       - uses: actions/download-artifact@v4
         with:
-          name: parser-prebuild-darwin-arm64
+          name: ${{ inputs.artifact_prefix }}parser-prebuild-darwin-arm64
           path: .parser-build/darwin-arm64
       - uses: actions/download-artifact@v4
         with:
-          name: parser-prebuild-darwin-x64
+          name: ${{ inputs.artifact_prefix }}parser-prebuild-darwin-x64
           path: .parser-build/darwin-x64
       - uses: actions/download-artifact@v4
         with:
-          name: parser-prebuild-linux-x64
+          name: ${{ inputs.artifact_prefix }}parser-prebuild-linux-x64
           path: .parser-build/linux-x64
       - uses: actions/download-artifact@v4
         with:
-          name: parser-prebuild-win32-x64
+          name: ${{ inputs.artifact_prefix }}parser-prebuild-win32-x64
           path: .parser-build/win32-x64
       - uses: actions/checkout@v4
         with:
@@ -415,7 +419,7 @@ jobs:
           node-version: ${{ matrix.node }}
       - uses: actions/download-artifact@v4
         with:
-          name: code-atlas-parser-consumer-package
+          name: ${{ inputs.artifact_prefix }}code-atlas-parser-consumer-package
           path: .ca01-package
       - name: Verify target and equivalent dependency inputs
         shell: bash
