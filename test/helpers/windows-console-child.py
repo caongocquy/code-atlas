@@ -127,6 +127,9 @@ def terminal_child(args):
     check(update_attr(attributes, 0, 0x00020016, pty, c.sizeof(pty), None, None))
     startup = STARTUPINFOEX()
     startup.startup.cb = c.sizeof(startup)
+    # Explicit null std handles prevent inheritance from the redirected parent
+    # instead of connection to the pseudoconsole (Microsoft Terminal #11276).
+    startup.startup.flags = 0x00000100  # STARTF_USESTDHANDLES
     startup.attributes = c.cast(attributes, c.c_void_p)
     info = PROCESS_INFORMATION()
     cmd = c.create_unicode_buffer(subprocess.list2cmdline(args))

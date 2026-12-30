@@ -17,7 +17,9 @@ const cliPath=path.resolve("src/cli.ts");
 const windowsConsoleHelper=path.resolve("test/helpers/windows-console-child.py");
 function launchCancellationCli(root:string,args:string[],interactive=false){
   const env={...process.env,HOME:root,CODEX_HOME:path.join(root,".codex-home"),XDG_CONFIG_HOME:path.join(root,".xdg"),NO_COLOR:"1",CI:interactive?"false":"true",CODE_ATLAS_EVAL_OFFLINE:"1"};
-  const cliArgs=["--import",tsxLoader,cliPath,...args];
+  // Use the shipped CLI on Windows: the TSX loader can launch a third
+  // console process and correctly trip our private-console membership guard.
+  const cliArgs=process.platform==="win32"?[path.resolve("dist/cli.js"),...args]:["--import",tsxLoader,cliPath,...args];
   if(process.platform==="win32"){
     const child=spawn("python",[windowsConsoleHelper,interactive?"terminal":"pipe",process.execPath,...cliArgs],{cwd:root,env,stdio:["pipe","pipe","pipe"]});
     child.stdin.on("error",()=>{/* The child may already have completed; exit and evidence still gate the test. */});
@@ -72,7 +74,7 @@ async function signalAtResolver(root:string,args:string[],interactive=false){
     let output="",sent=false,sentAt=0;
     const capture=(chunk:Buffer)=>{
       output+=chunk.toString();
-      const match=output.match(/Resolving language relationships[^\r\n]*\b([1-9]\d*)\/(\d+)\b/);
+      const match=(interactive?output.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g,""):output).match(/Resolving language relationships[^\r\n]*\b([1-9]\d*)\/(\d+)\b/);
       if(!sent&&match&&Number(match[1])<Number(match[2])){
         sent=true;sentAt=performance.now();interrupt();
       }
