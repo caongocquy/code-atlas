@@ -4,7 +4,20 @@ All notable changes to CodeAtlas are documented here.
 
 ## [Unreleased]
 
-## [1.9.0] - Unreleased
+## [1.10.0] - Unreleased
+
+### Performance
+
+- Reduce repeated resolver diagnostics and generation-wide lookups, key graph assembly and evidence membership, and avoid repeated canonical serialization. These changes reduce redundant indexing and synchronization work while retaining the existing resolution rules and graph identity. (#70)
+- Reuse validated graph and framework evidence for no-op syncs and fact-identical edits; fall back to full resolution when the facts or topology change. (#70)
+- Bound React/Next framework lookups and persist framework records without oversize aggregate JSON payloads. (#70)
+
+### Fixed
+
+- Support cancellation of indexing and synchronization with Ctrl+C, surface scoped progress, preserve the last valid generation and release the writer lock so a later retry can succeed. (#70)
+- Repair TypeScript and TSX import-type grammar handling with pinned native parser patches; refresh derived evidence when affected parser identities change. Malformed input continues to be reported as partial rather than publishing invalid framework evidence. (#70)
+
+## [1.9.0] - 2026-12-29
 
 ### Added
 
