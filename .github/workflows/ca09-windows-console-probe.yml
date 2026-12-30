@@ -1,0 +1,87 @@
+name: CA-09 Windows console probe (diagnostic only)
+
+on:
+  push:
+    branches: [diagnostic/ca09-windows-console-70]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  probe:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.23.3', '24.21.0']
+    defaults:
+      run:
+        shell: bash
+    env:
+      CANDIDATE_SHA: c69eb9e04fc27c59a5de09265f5254d6e212aa1d
+      CANDIDATE_TREE: e834cb65a4e158be82136820902535c129dea20d
+      CANDIDATE_ARTIFACT: '18131844769'
+      ARTIFACT_SHA256: c1858970c7fcbde3de096805f94fa291b08fb6b75267242fc7538648b87598e3
+      CODE_ATLAS_EVAL_OFFLINE: '1'
+    steps:
+      - name: Preserve checkout bytes
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: diagnostic
+      - name: Checkout immutable candidate
+        uses: actions/checkout@v4
+        with:
+          ref: c69eb9e04fc27c59a5de09265f5254d6e212aa1d
+          path: candidate
+          persist-credentials: false
+      - name: Verify exact candidate
+        run: |
+          set -euo pipefail
+          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git -C candidate rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          mkdir -p evidence
+          git -C candidate rev-parse HEAD HEAD^{tree} > evidence/candidate.txt
+          cmd.exe //c ver > evidence/windows-build.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: First isolate real Windows console from Atlas
+        run: |
+          set -euo pipefail
+          node --version > evidence/runtime.txt
+          python --version >> evidence/runtime.txt
+          python -u diagnostic/test/diagnostics/ca09-win-console/probe-windows.py --node "$(node -p 'process.execPath')" | tee evidence/bare-node.jsonl
+      - name: Restore exact release-smoke package (read only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/${CANDIDATE_ARTIFACT}/zip" > exact-package.zip
+          echo "$ARTIFACT_SHA256  exact-package.zip" | sha256sum -c - | tee evidence/artifact-sha.txt
+          python -c "import zipfile; z=zipfile.ZipFile('exact-package.zip'); assert z.testzip() is None; open('exact-package.tgz','wb').write(z.read('.artifact/showdar2112-code-atlas-1.9.0.tgz'))"
+          tar -xzf exact-package.tgz -C candidate --strip-components=1 package/dist package/vendor/parsers
+      - name: Install pinned candidate dependencies
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          corepack enable
+          pnpm install --frozen-lockfile
+          node scripts/parser-distribution.mjs verify --all-targets | tee ../evidence/parser-verification.txt
+      - name: Compare loader CLI and shipped CLI in synthetic repositories
+        run: |
+          set -euo pipefail
+          python -u diagnostic/test/diagnostics/ca09-win-console/probe-windows.py --node "$(node -p 'process.execPath')" --checkout "$(cygpath -w "$PWD/candidate")" | tee evidence/probe.jsonl
+          git -C candidate status --short --untracked-files=no > evidence/tracked-diff.txt
+          test ! -s evidence/tracked-diff.txt
+      - name: Retain diagnostics whether probes succeed or fail
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ca09-console-probe-node-${{ matrix.node }}
+          path: evidence/
+          retention-days: 14
+          if-no-files-found: error
