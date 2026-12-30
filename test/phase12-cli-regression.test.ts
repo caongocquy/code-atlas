@@ -145,7 +145,7 @@ test("connect configures Codex and default CodeAtlas guidance", async () => {
 });
 
 test("modern and legacy integration aliases produce equivalent config changes", async () => {
-  for (const id of ["codex", "opencode", "claude", "gemini", "cursor", "cline", "windsurf", "zoo"] as const) {
+  for (const id of ["codex", "opencode", "claude", "gemini", "cursor", "cline", "windsurf", "zoo", "agy"] as const) {
     const modernRoot = await fixture(`alias-modern-${id}`);
     const legacyRoot = await fixture(`alias-legacy-${id}`);
     try {
@@ -181,7 +181,7 @@ test("modern and legacy integration aliases use the same unknown-id error", asyn
     }
     for (const error of errors) {
       assert.match(error, /Unknown integration id `missing`/);
-      assert.match(error, /codex\|opencode\|claude\|gemini\|cursor\|cline\|windsurf\|zoo/);
+      assert.match(error, /codex\|opencode\|claude\|gemini\|cursor\|cline\|windsurf\|zoo\|agy/);
     }
   } finally {
     await rm(modernRoot, { recursive: true, force: true });
@@ -189,7 +189,7 @@ test("modern and legacy integration aliases use the same unknown-id error", asyn
   }
 });
 
-async function integrationConfig(root: string, id: "codex" | "opencode" | "claude" | "gemini" | "cursor" | "cline" | "windsurf" | "zoo"): Promise<unknown> {
+async function integrationConfig(root: string, id: "codex" | "opencode" | "claude" | "gemini" | "cursor" | "cline" | "windsurf" | "zoo" | "agy"): Promise<unknown> {
   if (id === "codex") {
     return parseToml(await readFile(path.join(root, ".codex-home", "config.toml"), "utf8"));
   }
@@ -201,6 +201,7 @@ async function integrationConfig(root: string, id: "codex" | "opencode" | "claud
   if (id === "cursor") return parseJsonc(await readFile(path.join(root, ".cursor", "mcp.json"), "utf8"));
   if (id === "claude") return parseJsonc(await readFile(path.join(root, ".mcp.json"), "utf8"));
   if (id === "windsurf") return parseJsonc(await readFile(path.join(root, ".codeium", "windsurf", "mcp_config.json"), "utf8"));
+  if (id === "agy") return parseJsonc(await readFile(path.join(root, ".gemini", "config", "mcp_config.json"), "utf8"));
   if (id === "zoo") return parseJsonc(await readFile(path.join(root, ".roo", "mcp.json"), "utf8"));
   return parseJsonc(await readFile(path.join(root, ".cline", "mcp.json"), "utf8"));
 }

@@ -57,6 +57,7 @@ Select integrations:
   ◯ Cline
   ◯ Windsurf
   ◯ Zoo Code
+  ◯ Antigravity
 
 Space toggle · A select all detected · Enter confirm · Esc cancel
 ```
@@ -267,9 +268,9 @@ facts, graph and semantic vectors are reused without downloading models.
 
 ## Agent integrations
 
-CodeAtlas currently supports eight first-class integrations:
+CodeAtlas currently supports nine first-class integrations:
 
-`Codex` · `OpenCode` · `Claude Code` · `Gemini CLI` · `Cursor` · `Cline` · `Windsurf` · `Zoo Code`
+`Codex` · `OpenCode` · `Claude Code` · `Gemini CLI` · `Cursor` · `Cline` · `Windsurf` · `Zoo Code` · `Antigravity`
 
 | Integration | Connect |
 | --- | --- |
@@ -281,6 +282,12 @@ CodeAtlas currently supports eight first-class integrations:
 | Cline | `code-atlas connect cline` |
 | Windsurf | `code-atlas connect windsurf` |
 | Zoo Code | `code-atlas connect zoo` |
+| Antigravity | `code-atlas connect agy` |
+
+Antigravity uses the [documented MCP configuration](https://antigravity.google/docs/mcp/):
+user scope by default (`~/.gemini/config/mcp_config.json`), or
+`--scope project` (`.agents/mcp_config.json`). Automatic detection uses the
+`agy` executable on PATH; use explicit connect if it is not on PATH.
 
 Use the registry-driven selector for a terminal workflow:
 

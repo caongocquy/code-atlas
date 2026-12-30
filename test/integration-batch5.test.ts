@@ -86,7 +86,7 @@ test("connect --all configures only detected integrations in registry order", as
   const bin = path.join(root, "bin");
   try {
     await mkdir(bin);
-    for (const id of ["codex", "opencode", "gemini", "cursor-agent", "cline", "windsurf"]) {
+    for (const id of ["codex", "opencode", "gemini", "cursor-agent", "cline", "windsurf", "agy"]) {
       await writeFile(path.join(bin, id), "#!/bin/sh\n");
       await chmod(path.join(bin, id), 0o755);
     }
@@ -97,7 +97,7 @@ test("connect --all configures only detected integrations in registry order", as
     await chmod(code, 0o755);
     const result = await runCli(root, ["connect", "--all", "--json", "--no-guidance"], bin);
     const output = JSON.parse(result.stdout) as { results: Array<{ id: string }>; skipped: Array<{ id: string }> };
-    assert.deepEqual(output.results.map(({ id }) => id), ["codex", "opencode", "gemini", "cursor", "cline", "windsurf", "zoo"]);
+    assert.deepEqual(output.results.map(({ id }) => id), ["codex", "opencode", "gemini", "cursor", "cline", "windsurf", "zoo", "agy"]);
     assert.deepEqual(output.skipped.map(({ id }) => id), ["claude"]);
     assert.equal(await exists(path.join(root, ".codex-home", "config.toml")), true);
     assert.equal(await exists(path.join(root, ".xdg", "opencode", "opencode.json")), true);
@@ -106,6 +106,7 @@ test("connect --all configures only detected integrations in registry order", as
     assert.equal(await exists(path.join(root, ".cline", "mcp.json")), true);
     assert.equal(await exists(path.join(root, ".codeium", "windsurf", "mcp_config.json")), true);
     assert.equal(await exists(path.join(root, ".roo", "mcp.json")), true);
+    assert.equal(await exists(path.join(root, ".gemini", "config", "mcp_config.json")), true);
     assert.equal(await exists(path.join(root, ".mcp.json")), false);
   } finally {
     await rm(root, { recursive: true, force: true });

@@ -72,3 +72,13 @@ export function zooConfigPath(
   const pathApi = integrationPathApi(environment);
   return pathApi.join(environment.cwd, ".roo", "mcp.json");
 }
+
+export function agyConfigPath(
+  environment: ResolvedIntegrationEnvironment,
+  scope: IntegrationScope = "user",
+): string {
+  const pathApi = integrationPathApi(environment);
+  return scope === "project"
+    ? pathApi.join(environment.cwd, ".agents", "mcp_config.json")
+    : pathApi.join(environment.home, ".gemini", "config", "mcp_config.json");
+}
