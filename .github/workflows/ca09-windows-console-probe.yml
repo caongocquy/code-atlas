@@ -70,7 +70,7 @@ jobs:
           corepack enable
           pnpm install --frozen-lockfile
           node scripts/parser-distribution.mjs verify --all-targets | tee ../evidence/parser-verification.txt
-      - name: Isolate native terminal under PowerShell and compare three variants
+      - name: Test explicit null standard handles under native PowerShell
         shell: pwsh
         run: |
           $env:PYTHONUTF8 = "1"
@@ -89,7 +89,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ca09-console-probe-v2-node-${{ matrix.node }}
+          name: ca09-console-probe-v3-node-${{ matrix.node }}
           path: evidence/
           retention-days: 14
           if-no-files-found: error

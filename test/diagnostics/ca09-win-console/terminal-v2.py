@@ -19,12 +19,13 @@ def main():
 const fs = require('node:fs');
 const receipt = process.env.ATLAS_PROBE_RECEIPT;
 function record(event, detail) { fs.appendFileSync(receipt, JSON.stringify({event,detail,pid:process.pid})+'\n'); }
+record('entered-js', true);
 record('started', {stdin:!!process.stdin.isTTY,stdout:!!process.stdout.isTTY,stderr:!!process.stderr.isTTY});
 process.on('SIGINT', () => {record('SIGINT',true); console.log('PROBE_INTERRUPT'); process.exit(130);});
 try {fs.writeSync(1,'PROBE_READY\n');record('stdout-write',true)} catch(e) {record('stdout-write',String(e));}
 setInterval(() => {}, 1000);
 """
-    variants = ["baseline", "close-after", "detached"]
+    variants = ["stdhandles"]
     successful = []
     for variant in variants:
         with tempfile.TemporaryDirectory(prefix="atlas-conpty-v2-") as folder:
