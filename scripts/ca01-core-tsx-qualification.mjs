@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL, URL } from 'node:url';
 import { verifyProcess, verifyInventory } from './ca01-parser-aware-qualification.mjs';
 import { compareReports } from './compare-ca01-tests.mjs';
 import { auditTestIdentityDrift } from './ca01-test-identity-audit.mjs';

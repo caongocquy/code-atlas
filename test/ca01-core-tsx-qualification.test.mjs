@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
+import { URL } from 'node:url';
 import { qualifyReports } from '../scripts/ca01-core-tsx-qualification.mjs';
 
 const policy = JSON.parse(readFileSync(new URL('./fixtures/ca01-core-tsx-v1.json', import.meta.url)));
