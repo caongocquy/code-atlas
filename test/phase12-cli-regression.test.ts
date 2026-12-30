@@ -120,9 +120,10 @@ test("default CLI output is human-readable while --json stays machine-readable",
     assert.match(status.stdout, /Repository\n/);
     assert.doesNotMatch(status.stdout, /CODEATLAS/);
     assert.doesNotMatch(status.stdout, /^\s*\{/);
+    assert.doesNotMatch(status.stdout, /Reranker/);
 
     const json = await runCli(repoPath, "status", "--json");
-    assert.doesNotThrow(() => JSON.parse(json.stdout));
+    assert.equal(JSON.parse(json.stdout).capabilities.reranker.state, "not_configured");
     assert.doesNotMatch(json.stdout, /CODEATLAS|Repository status/);
   } finally {
     await rm(repoPath, { recursive: true, force: true });

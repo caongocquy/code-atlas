@@ -207,7 +207,9 @@ export function formatRepositoryStatus(status: RepositoryStatus): string {
       renderStatusLine("Graph", complete ? "ready" : status.graph.status, graph, capabilities),
       renderStatusLine("Lexical", status.capabilities.lexical.state, lexical, capabilities),
       renderStatusLine("Semantic", status.capabilities.semantic.state, formatCapability(status.capabilities.semantic.state), capabilities),
-      renderStatusLine("Reranker", status.capabilities.reranker.state, formatCapability(status.capabilities.reranker.state), capabilities),
+      ...(status.capabilities.reranker.state === "not_configured" ? [] : [
+        renderStatusLine("Reranker", status.capabilities.reranker.state, formatCapability(status.capabilities.reranker.state), capabilities),
+      ]),
     ], capabilities),
     ...(complete ? [] : [renderNextActions(["code-atlas index"], capabilities)]),
   ].join("\n\n");
