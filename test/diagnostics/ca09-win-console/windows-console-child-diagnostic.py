@@ -98,6 +98,9 @@ def terminal_child(args):
     # Microsoft ConPTY contract: separate synchronous input/output pipes,
     # EXTENDED_STARTUPINFO_PRESENT, and continuous output draining.
     import msvcrt
+    variant = os.environ.get("ATLAS_PROBE_VARIANT", "baseline")
+    if variant == "detached":
+        check(free_console())
     pipe = api("CreatePipe", w.BOOL, c.POINTER(w.HANDLE), c.POINTER(w.HANDLE), c.c_void_p, w.DWORD)
     create_pty = api("CreatePseudoConsole", c.c_long, COORD, w.HANDLE, w.HANDLE,
                      w.DWORD, c.POINTER(w.HANDLE))
@@ -118,8 +121,9 @@ def terminal_child(args):
     check(pipe(c.byref(out_read), c.byref(out_write), None, 0))
     if create_pty(COORD(100, 24), in_read, out_write, 0, c.byref(pty)) != 0:
         raise RuntimeError("CreatePseudoConsole failed")
-    check(close(in_read))
-    check(close(out_write))
+    if variant != "close-after":
+        check(close(in_read))
+        check(close(out_write))
     size = c.c_size_t()
     init_attr(None, 1, 0, c.byref(size))
     attributes = c.create_string_buffer(size.value)
@@ -135,6 +139,9 @@ def terminal_child(args):
                      None, None, c.byref(startup), c.byref(info)))
     finally:
         delete_attr(attributes)
+        if variant == "close-after":
+            check(close(in_read))
+            check(close(out_write))
     check(close(info.thread))
     with os.fdopen(msvcrt.open_osfhandle(out_read.value, os.O_RDONLY | os.O_BINARY), "rb", buffering=0) as output:
         with os.fdopen(msvcrt.open_osfhandle(in_write.value, os.O_WRONLY | os.O_BINARY), "wb", buffering=0) as input_stream:
@@ -146,7 +153,7 @@ def terminal_child(args):
             reader.start()
             threading.Thread(target=request, args=(lambda: input_stream.write(b"\x03"), lambda: terminate(info.process, 2)), daemon=True).start()
             try:
-                if (wait_result := wait(info.process, 55000)) != 0:
+                if (wait_result := wait(info.process, int(os.environ.get("ATLAS_PROBE_TIMEOUT_MS", "55000")))) != 0:
                     check(terminate(info.process, 2))
                     wait(info.process, 5000)
                     raise TimeoutError(f"ConPTY child timed out: pid={info.pid} wait={wait_result} error={c.get_last_error()}")

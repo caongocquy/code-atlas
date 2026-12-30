@@ -49,12 +49,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-      - name: First isolate real Windows console from Atlas
+      - name: Record native runtime
+        shell: pwsh
         run: |
-          set -euo pipefail
-          node --version > evidence/runtime.txt
-          python --version >> evidence/runtime.txt
-          python -u diagnostic/test/diagnostics/ca09-win-console/probe-windows.py --node "$(node -p 'process.execPath')" | tee evidence/bare-node.jsonl
+          node --version | Out-File evidence/runtime.txt
+          python --version | Out-File evidence/runtime.txt -Append
       - name: Restore exact release-smoke package (read only)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -71,17 +70,26 @@ jobs:
           corepack enable
           pnpm install --frozen-lockfile
           node scripts/parser-distribution.mjs verify --all-targets | tee ../evidence/parser-verification.txt
-      - name: Compare loader CLI and shipped CLI in synthetic repositories
+      - name: Isolate native terminal under PowerShell and compare three variants
+        shell: pwsh
         run: |
-          set -euo pipefail
-          python -u diagnostic/test/diagnostics/ca09-win-console/probe-windows.py --node "$(node -p 'process.execPath')" --checkout "$(cygpath -w "$PWD/candidate")" | tee evidence/probe.jsonl
-          git -C candidate status --short --untracked-files=no > evidence/tracked-diff.txt
-          test ! -s evidence/tracked-diff.txt
+          $env:PYTHONUTF8 = "1"
+          $nodePath = node -p 'process.execPath'
+          python -u diagnostic/test/diagnostics/ca09-win-console/terminal-v2.py --node $nodePath --checkout candidate | Tee-Object -FilePath evidence/terminal-v2.jsonl
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C candidate status --short --untracked-files=no | Out-File evidence/tracked-diff-before.txt
+          if ((git -C candidate status --short --untracked-files=no)) { throw "Unexpected tracked changes" }
+      - name: Exercise all original cancellation assertions with built CLI
+        shell: pwsh
+        run: |
+          $env:PYTHONUTF8 = "1"
+          python -u diagnostic/test/diagnostics/ca09-win-console/test-built-cancellation.py candidate evidence
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Retain diagnostics whether probes succeed or fail
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ca09-console-probe-node-${{ matrix.node }}
+          name: ca09-console-probe-v2-node-${{ matrix.node }}
           path: evidence/
           retention-days: 14
           if-no-files-found: error
