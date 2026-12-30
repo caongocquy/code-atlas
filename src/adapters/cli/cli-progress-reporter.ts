@@ -1,4 +1,6 @@
 import { log, spinner, type Task } from "@clack/prompts";
+import { clearScreenDown, cursorTo, moveCursor } from "node:readline";
+import { stripVTControlCharacters } from "node:util";
 
 import {
   formatProgress,
@@ -6,6 +8,7 @@ import {
 } from "./cli-output.js";
 import { getTerminalCapabilities } from "./cli-presentation.js";
 import type { ProgressKind } from "../../core/progress/progress.types.js";
+import { IndexCancelledError } from "../../core/indexing/index-cancellation.js";
 import type {
   ProgressReporter,
   ProgressRunner,
@@ -28,7 +31,8 @@ export function createProgressTask(
 
       function publish(value: string, force = false): void {
         const now = Date.now();
-        if (!force && (value === lastMessage || now - lastUpdate < UPDATE_INTERVAL_MS)) return;
+        if (value === lastMessage) return;
+        if (!force && lastMessage !== "" && now - lastUpdate < UPDATE_INTERVAL_MS) return;
         lastMessage = value;
         lastUpdate = now;
         message(`${formatTaskTitle(currentTitle)} — ${value}`);
@@ -37,10 +41,12 @@ export function createProgressTask(
       await work({
         setTitle(nextTitle) {
           currentTitle = nextTitle;
+          lastUpdate = 0;
+          lastMessage = "";
           message(formatTaskTitle(nextTitle));
         },
-        update(value) {
-          publish(value);
+        update(value, force) {
+          publish(value, force);
         },
         setProgress(current, total) {
           publish(formatProgress(current, total, kind), current >= total);
@@ -52,16 +58,52 @@ export function createProgressTask(
   };
 }
 
-export async function runProgressTasks(tasks: Task[]): Promise<void> {
+// Clack's spinner puts stdin into raw mode and directly exits on Ctrl+C.
+// Index commands need terminal-generated SIGINT and cooperative cleanup instead.
+async function runCancellableTerminalTask(task: Task): Promise<void> {
+  const output = process.stdout;
+  let rows = 0;
+  const clear = () => {
+    if (rows === 0) return;
+    cursorTo(output, 0);
+    if (rows > 1) moveCursor(output, 0, 1 - rows);
+    clearScreenDown(output);
+    rows = 0;
+  };
+  const update = (message: string) => {
+    clear();
+    output.write(message);
+    const columns = Math.max(1, output.columns ?? 80);
+    rows = stripVTControlCharacters(message).split(/\r?\n/)
+      .reduce((count, line) => count + Math.max(1, Math.ceil(line.length / columns)), 0);
+  };
+  update(task.title);
+  try {
+    const result = await task.task(update);
+    clear();
+    log.success(typeof result === "string" ? result : task.title);
+  } catch (error) {
+    clear();
+    if (!(error instanceof IndexCancelledError)) log.error(error instanceof Error ? error.message : String(error));
+    throw error;
+  }
+}
+
+export async function runProgressTasks(tasks: Task[], cooperativeCancellation = false): Promise<void> {
   if (getTerminalCapabilities().interactive) {
     for (const task of tasks) {
+      if (cooperativeCancellation) {
+        await runCancellableTerminalTask(task);
+        continue;
+      }
       const taskSpinner = spinner();
       taskSpinner.start(task.title);
       try {
         const result = await task.task((message) => taskSpinner.message(message));
         taskSpinner.stop(typeof result === "string" ? result : task.title);
       } catch (error) {
-        taskSpinner.error(error instanceof Error ? error.message : String(error));
+        if (error instanceof IndexCancelledError) taskSpinner.clear();
+        else taskSpinner.error(error instanceof Error ? error.message : String(error));
         throw error;
       }
     }
@@ -74,7 +116,7 @@ export async function runProgressTasks(tasks: Task[]): Promise<void> {
       const result = await task.task((message) => log.message(message));
       if (typeof result === "string") log.success(result);
     } catch (error) {
-      log.error(error instanceof Error ? error.message : String(error));
+      if (!(error instanceof IndexCancelledError)) log.error(error instanceof Error ? error.message : String(error));
       throw error;
     }
   }
@@ -84,6 +126,7 @@ export async function runProgressTask<T>(
   title: string,
   work: (reporter: ProgressReporter) => Promise<T> | T,
   kind: ProgressKind = "default",
+  cooperativeCancellation = false,
 ): Promise<T> {
   let result!: T;
 
@@ -91,15 +134,15 @@ export async function runProgressTask<T>(
     createProgressTask(title, async (reporter) => {
       result = await work(reporter);
     }, kind),
-  ]);
+  ], cooperativeCancellation);
 
   return result;
 }
 
 export function createInlineProgressRunner(parent: ProgressReporter): ProgressRunner {
   return {
-    update(message: string): void {
-      parent.update(message);
+    update(message: string, force?: boolean): void {
+      parent.update(message, force);
     },
     async run<T>(
       title: string,
@@ -123,11 +166,16 @@ export function createInlineProgressRunner(parent: ProgressReporter): ProgressRu
   };
 }
 
-export const cliProgressRunner: ProgressRunner = {
-  run: runProgressTask,
-  runAll(tasks: readonly ProgressTask[]): Promise<void> {
-    return runProgressTasks(
-      tasks.map((task) => createProgressTask(task.title, task.work, task.kind)),
-    );
-  },
-};
+export function createCliProgressRunner(cooperativeCancellation = false): ProgressRunner {
+  return {
+    run: (title, work, kind) => runProgressTask(title, work, kind, cooperativeCancellation),
+    runAll(tasks: readonly ProgressTask[]): Promise<void> {
+      return runProgressTasks(
+        tasks.map((task) => createProgressTask(task.title, task.work, task.kind)),
+        cooperativeCancellation,
+      );
+    },
+  };
+}
+
+export const cliProgressRunner = createCliProgressRunner();

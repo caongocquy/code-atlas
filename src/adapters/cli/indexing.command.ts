@@ -1,6 +1,8 @@
 import path from "node:path";
 
 import { createCliCommandReporter } from "./cli-command-reporter.js";
+import { createCliIndexCancellation } from "./cli-index-cancellation.js";
+import { IndexCancelledError, throwIfIndexCancelled } from "../../core/indexing/index-cancellation.js";
 import { createInlineProgressRunner } from "./cli-progress-reporter.js";
 import { formatIndexFailure, formatIndexResult, formatRepositoryStatus } from "./cli-output.js";
 import { getRepositoryStatusReadOnly } from "../../core/repository/repository-status.service.js";
@@ -29,35 +31,38 @@ export async function runIndexingCommand(
     : operation === "reindex" ? reindexRepository : syncRepository;
   const quiet = args.includes("--quiet");
   const diagnosticTimings = args.includes("--diagnostic-timings");
-  const reporter = createCliCommandReporter({ command: operation, json, quiet });
+  const reporter = createCliCommandReporter({ command: operation, json, quiet, cooperativeCancellation: true });
+  const cancellation = createCliIndexCancellation();
   const action = operation === "index" ? "Index" : operation === "reindex" ? "Reindex" : "Sync";
-  reporter.start(`CodeAtlas ${action}`);
-  let cancelled = false;
-  const onSigint = () => {
-    cancelled = true;
-    process.exitCode = 130;
-    if (json) reporter.output({ cancelled: true, operation });
-    else reporter.failure(`! ${action} cancelled`);
-  };
-  process.once("SIGINT", onSigint);
   let providers: DefaultProviderSet | undefined;
+  let publishedGenerationId: string | undefined;
 
   try {
+    reporter.start(`CodeAtlas ${action}`);
+    throwIfIndexCancelled(cancellation.signal);
     const config = await readRepositoryConfig(targetPath);
+    throwIfIndexCancelled(cancellation.signal);
     const includeSemantic = config.semantic?.enabled === true;
     if (includeSemantic) providers = await createConfiguredProviders(targetPath);
+    throwIfIndexCancelled(cancellation.signal);
     const result = await reporter.run(
       action === "Reindex" ? "Rebuilding repository indexes" : action === "Index" ? "Indexing repository" : "Syncing repository",
-      (progressReporter) => index(targetPath, {
-        progress: createInlineProgressRunner(progressReporter),
-        skipGit: args.includes("--skip-git"),
-        includeSemantic,
-        diagnosticTimings,
-        semanticProviders: includeSemantic && providers?.embeddingProvider ? {
-          embeddingProvider: providers.embeddingProvider,
-          vectorStore: providers.vectorStore,
-        } : undefined,
-      }),
+      async (progressReporter) => {
+        const outcome = await index(targetPath, {
+          signal: cancellation.signal,
+          progress: createInlineProgressRunner(progressReporter),
+          skipGit: args.includes("--skip-git"),
+          includeSemantic,
+          diagnosticTimings,
+          semanticProviders: includeSemantic && providers?.embeddingProvider ? {
+            embeddingProvider: providers.embeddingProvider,
+            vectorStore: providers.vectorStore,
+          } : undefined,
+        });
+        if (outcome.kind === "failed" && (outcome.failure.kind === "cancelled" || cancellation.signal.aborted)) throw new IndexCancelledError();
+        if (outcome.kind === "published") publishedGenerationId = outcome.generationId;
+        return outcome;
+      },
     );
     if (diagnosticTimings && result.phaseTimingsMs) {
       process.stderr.write(`CODEATLAS_PHASE_TIMINGS_MS=${JSON.stringify(result.phaseTimingsMs)}\n`);
@@ -72,11 +77,15 @@ export async function runIndexingCommand(
       else reporter.failure(formatIndexFailure(operation, error));
       return;
     }
-    if (cancelled || quiet) return;
+    // A signal received after atomic publication must not claim rollback.
+    if (quiet) return;
     if (json) reporter.output(result);
     else reporter.success(formatIndexResult(result as IndexPipelineResult));
   } catch (error) {
-    if (cancelled) return;
+    if (error instanceof IndexCancelledError || cancellation.signal.aborted) {
+      cancellation.report(reporter, operation, publishedGenerationId);
+      return;
+    }
     process.exitCode = 1;
     if (json) {
       reporter.output({ error: error instanceof Error ? error.message : String(error) });
@@ -85,7 +94,7 @@ export async function runIndexingCommand(
       if (process.env.DEBUG) process.stderr.write(`${error instanceof Error ? error.stack ?? "" : ""}\n`);
     }
   } finally {
-    closeConfiguredProviders(providers);
-    process.off("SIGINT", onSigint);
+    try { closeConfiguredProviders(providers); }
+    finally { cancellation.dispose(); }
   }
 }

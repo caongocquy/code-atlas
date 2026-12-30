@@ -119,7 +119,8 @@ test("missing resolved JSX output and stale candidate cannot replace active grap
       const id = getRepositoryIdentity(root).id;
       const binding = store.getGenerationManifest(id)!.files.find((item) => item.relativePath === "App.tsx")!;
       const facts = JSON.parse(store.getFactBlob(binding.factBlobKey)!);
-      assert.equal(facts.parseStatus, "deterministic_partial");
+      assert.equal(facts.parseStatus, "complete");
+      assert.equal(facts.parserDiagnostics.length, 0);
       assert.equal(facts.frameworkSyntax.complete, true);
       const { repositoryId: _repo, generationId: _gen, ...framework } = store.loadFramework(id)!;
       assert.equal(framework.coverage[0]?.attempted, 2);

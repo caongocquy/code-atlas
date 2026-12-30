@@ -1,0 +1,401 @@
+{
+  "baseline": "ec6bfd4decca681a5884d435e74d95cb40990f3b",
+  "baselineTree": "efcdf3612d6f1f8007c59b42e5980d076a481fae",
+  "candidate": "789c5fa0205a24a7c240bb5b42175d643fc4e680",
+  "candidateTree": "8b3c930ade68d324201658a22ba1be6c70a62734",
+  "sources": [
+    {
+      "file": "test/parser-distribution.test.ts",
+      "baselineBlob": "7fba755f1e6766755b4cdf5f67e6017f49d4879e",
+      "candidateBlob": "493981c6d264e2e6c7dfde4218149a647ebb4111"
+    },
+    {
+      "file": "test/phase14b-facts-contract.test.ts",
+      "baselineBlob": "db121b77bed77eeb408f98722f82d523bb40c4e9",
+      "candidateBlob": "cb75679bc0ad4e9ef56dc44016aa7899e8b12d3c"
+    },
+    {
+      "file": "test/phase14c-react-components.test.ts",
+      "baselineBlob": "e0aa123713bb3586db3dfcf443775d87e476a358",
+      "candidateBlob": "26000ba0e209e613afc62524e819fda4181b646f"
+    }
+  ],
+  "moves": [
+    {
+      "before": {
+        "file": "test/parser-distribution.test.ts",
+        "line": 3,
+        "column": 2110,
+        "nesting": 0,
+        "name": "verify rejects a prebuild whose bytes no longer match its recorded checksum"
+      },
+      "after": {
+        "file": "test/parser-distribution.test.ts",
+        "line": 3,
+        "column": 2135,
+        "nesting": 0,
+        "name": "verify rejects a prebuild whose bytes no longer match its recorded checksum"
+      }
+    },
+    {
+      "before": {
+        "file": "test/parser-distribution.test.ts",
+        "line": 3,
+        "column": 2520,
+        "nesting": 0,
+        "name": "verify rejects a binary whose machine architecture disagrees with its target directory"
+      },
+      "after": {
+        "file": "test/parser-distribution.test.ts",
+        "line": 3,
+        "column": 2545,
+        "nesting": 0,
+        "name": "verify rejects a binary whose machine architecture disagrees with its target directory"
+      }
+    },
+    {
+      "before": {
+        "file": "test/parser-distribution.test.ts",
+        "line": 3,
+        "column": 3396,
+        "nesting": 0,
+        "name": "verify --all-targets fails closed when one required grammar binary is missing"
+      },
+      "after": {
+        "file": "test/parser-distribution.test.ts",
+        "line": 3,
+        "column": 3421,
+        "nesting": 0,
+        "name": "verify --all-targets fails closed when one required grammar binary is missing"
+      }
+    },
+    {
+      "before": {
+        "file": "test/parser-distribution.test.ts",
+        "line": 3,
+        "column": 4218,
+        "nesting": 0,
+        "name": "verify checks only host coverage when --all-targets is omitted"
+      },
+      "after": {
+        "file": "test/parser-distribution.test.ts",
+        "line": 3,
+        "column": 4243,
+        "nesting": 0,
+        "name": "verify checks only host coverage when --all-targets is omitted"
+      }
+    },
+    {
+      "before": {
+        "file": "test/parser-distribution.test.ts",
+        "line": 3,
+        "column": 5034,
+        "nesting": 0,
+        "name": "verify --all-targets rejects the upstream runtime binary on Linux x64"
+      },
+      "after": {
+        "file": "test/parser-distribution.test.ts",
+        "line": 3,
+        "column": 5059,
+        "nesting": 0,
+        "name": "verify --all-targets rejects the upstream runtime binary on Linux x64"
+      }
+    },
+    {
+      "before": {
+        "file": "test/parser-distribution.test.ts",
+        "line": 3,
+        "column": 6044,
+        "nesting": 0,
+        "name": "verify rejects a package after its license asset and checksums are removed"
+      },
+      "after": {
+        "file": "test/parser-distribution.test.ts",
+        "line": 3,
+        "column": 6069,
+        "nesting": 0,
+        "name": "verify rejects a package after its license asset and checksums are removed"
+      }
+    },
+    {
+      "before": {
+        "file": "test/parser-distribution.test.ts",
+        "line": 3,
+        "column": 6709,
+        "nesting": 0,
+        "name": "verify rejects a missing node-addon-api build license asset"
+      },
+      "after": {
+        "file": "test/parser-distribution.test.ts",
+        "line": 3,
+        "column": 6734,
+        "nesting": 0,
+        "name": "verify rejects a missing node-addon-api build license asset"
+      }
+    },
+    {
+      "before": {
+        "file": "test/parser-distribution.test.ts",
+        "line": 3,
+        "column": 7070,
+        "nesting": 0,
+        "name": "prepare rejects native artifacts built from a different pinned grammar version"
+      },
+      "after": {
+        "file": "test/parser-distribution.test.ts",
+        "line": 3,
+        "column": 7095,
+        "nesting": 0,
+        "name": "prepare rejects native artifacts built from a different pinned grammar version"
+      }
+    },
+    {
+      "before": {
+        "file": "test/parser-distribution.test.ts",
+        "line": 3,
+        "column": 7439,
+        "nesting": 0,
+        "name": "artifactFiles accepts the Linux runtime plus Kotlin and Dart binaries"
+      },
+      "after": {
+        "file": "test/parser-distribution.test.ts",
+        "line": 3,
+        "column": 7464,
+        "nesting": 0,
+        "name": "artifactFiles accepts the Linux runtime plus Kotlin and Dart binaries"
+      }
+    },
+    {
+      "before": {
+        "file": "test/parser-distribution.test.ts",
+        "line": 3,
+        "column": 8266,
+        "nesting": 0,
+        "name": "artifactFiles rejects Linux artifacts without the rebuilt runtime binary"
+      },
+      "after": {
+        "file": "test/parser-distribution.test.ts",
+        "line": 3,
+        "column": 8321,
+        "nesting": 0,
+        "name": "artifactFiles rejects Linux artifacts without the rebuilt runtime binary"
+      }
+    },
+    {
+      "before": {
+        "file": "test/parser-distribution.test.ts",
+        "line": 3,
+        "column": 8972,
+        "nesting": 0,
+        "name": "artifactFiles rejects a pre-patch artifact set without the rebuilt JavaScript parser"
+      },
+      "after": {
+        "file": "test/parser-distribution.test.ts",
+        "line": 3,
+        "column": 9027,
+        "nesting": 0,
+        "name": "artifactFiles rejects a pre-patch artifact set without the rebuilt JavaScript parser"
+      }
+    },
+    {
+      "before": {
+        "file": "test/parser-distribution.test.ts",
+        "line": 3,
+        "column": 9673,
+        "nesting": 0,
+        "name": "verify rejects a JavaScript parser without the pinned patch provenance"
+      },
+      "after": {
+        "file": "test/parser-distribution.test.ts",
+        "line": 3,
+        "column": 9728,
+        "nesting": 0,
+        "name": "verify rejects a JavaScript parser without the pinned patch provenance"
+      }
+    },
+    {
+      "before": {
+        "file": "test/parser-distribution.test.ts",
+        "line": 3,
+        "column": 10235,
+        "nesting": 0,
+        "name": "artifactFiles rejects the JavaScript binary with an incorrect patch digest"
+      },
+      "after": {
+        "file": "test/parser-distribution.test.ts",
+        "line": 3,
+        "column": 10290,
+        "nesting": 0,
+        "name": "artifactFiles rejects the JavaScript binary with an incorrect patch digest"
+      }
+    },
+    {
+      "before": {
+        "file": "test/parser-distribution.test.ts",
+        "line": 3,
+        "column": 11070,
+        "nesting": 0,
+        "name": "verify rejects an unlisted upstream JavaScript prebuild even if inventory hashes match"
+      },
+      "after": {
+        "file": "test/parser-distribution.test.ts",
+        "line": 3,
+        "column": 11125,
+        "nesting": 0,
+        "name": "verify rejects an unlisted upstream JavaScript prebuild even if inventory hashes match"
+      }
+    },
+    {
+      "before": {
+        "file": "test/phase14b-facts-contract.test.ts",
+        "line": 1,
+        "column": 2294,
+        "nesting": 0,
+        "name": "fact codec rejects malformed records in every objective array"
+      },
+      "after": {
+        "file": "test/phase14b-facts-contract.test.ts",
+        "line": 1,
+        "column": 2319,
+        "nesting": 0,
+        "name": "fact codec rejects malformed records in every objective array"
+      }
+    }
+  ],
+  "replacement": {
+    "before": {
+      "file": "test/phase14c-react-components.test.ts",
+      "line": 5,
+      "column": 30714,
+      "nesting": 0,
+      "name": "keeps type-query grammar gaps partial while preserving complete framework syntax"
+    },
+    "after": {
+      "file": "test/phase14c-react-components.test.ts",
+      "line": 5,
+      "column": 30714,
+      "nesting": 0,
+      "name": "parses supported import-type queries completely while malformed syntax stays partial"
+    }
+  },
+  "parserDelta": {
+    "package": "tree-sitter-typescript",
+    "baselinePatch": null,
+    "candidatePatch": "990b89cd4cb33125b7d7fdacc819c6ceeedcd89ab78f2f732ebb8dc28a6e20d5",
+    "changed": [
+      {
+        "file": "bindings/node/index.js",
+        "baseline": "b3bdc95667c309b13ffde9165aa27d3e1436ab957e99c7e5defa1eda699b0a1d",
+        "candidate": "a78260fe48f286e6841495566f57579564d5bdbcc761efdc2213c83fa47283ae"
+      },
+      {
+        "file": "common/define-grammar.js",
+        "baseline": "c2ac6894e0db6164f56dc339788d9da2da60ce1f81d888e6b74a74fc81db818f",
+        "candidate": "7b1a6ee66bb3feafbb83687926152bb381f85713249332fd2d6d2157bbb5608a"
+      },
+      {
+        "file": "package.json",
+        "baseline": "ac1b20124f7cd0cc58dcf403ad1927e35398f5cd3fb0085ba2b8f7fef5df4a90",
+        "candidate": "b4265216081bceeb0bf79a25988786231cf38a14ff600fc2c07bca0416de7991"
+      },
+      {
+        "file": "tree-sitter-tsx.wasm",
+        "baseline": "79e5da75ea62855a0cd67177685f0164eac87d5f630b3cbe1e0a099751ad30f8",
+        "candidate": null
+      },
+      {
+        "file": "tree-sitter-typescript.wasm",
+        "baseline": "778025db5a8be0e70f8ccc3671e486dfeddd048c25d9e8a70c26de2e1bf6f97d",
+        "candidate": null
+      },
+      {
+        "file": "tsx/src/grammar.json",
+        "baseline": "f98a7830b67be266c9e9effb673a5fc154ad6aa26f87f7c6d4a9191e09d8b357",
+        "candidate": "974a1218579c633c3e043c03b0de2be1464f37ba528b7b1254d250fb787fc2f9"
+      },
+      {
+        "file": "tsx/src/node-types.json",
+        "baseline": "78b5789145286799a27a0a7ecc36cc1bcb151f94ec7fa631b248459867010c8c",
+        "candidate": "2995f7996a56b3f7fd95c77ef6d1a64d856070fc8c802f7aeb52f7c7263b8f14"
+      },
+      {
+        "file": "tsx/src/parser.c",
+        "baseline": "1902cb53fa7ff5179df89b2eea863165e84c8cc866226419dc26921d8c055885",
+        "candidate": "d818a4a0a0a04a67edcebbd912711ee3747d01a38da65a3a533c4ffb7f366053"
+      },
+      {
+        "file": "typescript/src/grammar.json",
+        "baseline": "99dc4b95424dff47c89acb50d5d3f25b081b07eaff43994b7881dccd4186b214",
+        "candidate": "312b067b27e71140bd44fa4217cf120cd9059c2d8740b52bf77136f920887982"
+      },
+      {
+        "file": "typescript/src/node-types.json",
+        "baseline": "c790a733fc756b54d4e54dceeb7d2d51e40d8b57136e70277753a75804cce3e3",
+        "candidate": "c7e410efddc348f9d3731d1e2d4b7444aaab35e6db5314cc0c31557404465479"
+      },
+      {
+        "file": "typescript/src/parser.c",
+        "baseline": "74fe453edd70f4eae9af0a1050cbd7943d8971d59165b6aaebbaa0a0b716d1aa",
+        "candidate": "1ec0e4696a21c390e63a267678f60b94c58181880d993fae0a8855850bde5276"
+      }
+    ],
+    "baselineNative": {
+      "darwin-arm64": [
+        {
+          "file": "prebuilds/darwin-arm64/tree-sitter-typescript.node",
+          "format": "Mach-O"
+        }
+      ],
+      "darwin-x64": [
+        {
+          "file": "prebuilds/darwin-x64/tree-sitter-typescript.node",
+          "format": "Mach-O"
+        }
+      ],
+      "linux-x64": [
+        {
+          "file": "prebuilds/linux-x64/tree-sitter-typescript.node",
+          "format": "ELF"
+        }
+      ],
+      "win32-arm64": [
+        {
+          "file": "prebuilds/win32-arm64/tree-sitter-typescript.node",
+          "format": "PE"
+        }
+      ],
+      "win32-x64": [
+        {
+          "file": "prebuilds/win32-x64/tree-sitter-typescript.node",
+          "format": "PE"
+        }
+      ]
+    },
+    "candidateNative": {
+      "darwin-arm64": [
+        {
+          "file": "prebuilds/darwin-arm64/napi.node",
+          "format": "Mach-O"
+        }
+      ],
+      "darwin-x64": [
+        {
+          "file": "prebuilds/darwin-x64/napi.node",
+          "format": "Mach-O"
+        }
+      ],
+      "linux-x64": [
+        {
+          "file": "prebuilds/linux-x64/napi.node",
+          "format": "ELF"
+        }
+      ],
+      "win32-x64": [
+        {
+          "file": "prebuilds/win32-x64/napi.node",
+          "format": "PE"
+        }
+      ]
+    }
+  }
+}

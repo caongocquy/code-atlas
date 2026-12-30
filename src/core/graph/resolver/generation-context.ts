@@ -7,6 +7,7 @@ import type {
   LanguageSemanticAdapter,
   ResolverTraceCollector,
   ResolverTraceEvent,
+  ResolutionStrategyId,
 } from "./types.js";
 import type { TypeEnvironment } from "./type-environment.js";
 import type { ScipBindingEvidence } from "./scip-evidence.js";
@@ -29,11 +30,16 @@ export function createGenerationResolverContext(
   input: Omit<GenerationResolverContext, "diagnostics"> & { diagnostics?: ResolverTraceCollector },
 ): GenerationResolverContext {
   const events: ResolverTraceEvent[] = [];
+  const unsupportedStrategies = new Set<ResolutionStrategyId>();
   return {
     ...input,
     diagnostics: input.diagnostics ?? {
-      add: (event) => { events.push(event); },
+      add: (event) => {
+        events.push(event);
+        if (event.status === "unsupported" && event.strategy) unsupportedStrategies.add(event.strategy);
+      },
       snapshot: () => [...events],
+      hasUnsupportedStrategy: (strategy) => unsupportedStrategies.has(strategy),
     },
   };
 }

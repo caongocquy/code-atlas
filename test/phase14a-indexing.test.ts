@@ -592,3 +592,79 @@ test("parser identity change refreshes only affected derived files and retains d
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("import-type parser identity marks TS and TSX stale, refreshes only their derived files, and preserves last-good on failure", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "ca10-parser-identity-"));
+  const fixtures = semanticFixtures();
+  const adapters = [getLanguageAdapter("entry.ts")!, getLanguageAdapter("view.tsx")!];
+  const currentVersions = adapters.map(adapter => adapter.metadata.grammarVersion);
+  const setVersion = (version: string) => adapters.forEach(adapter => { adapter.metadata.grammarVersion = version; });
+  const repoId = getRepositoryIdentity(root).id;
+  const snapshot = () => {
+    const store = new AtlasStore(path.join(root, ".codeatlas", "atlas.db"));
+    try {
+      return {
+        generation: store.getActiveGenerationId(repoId),
+        facts: new Map(store.getGenerationManifest(repoId)!.files.map(file => [file.relativePath, file.factBlobKey])),
+        semantic: store.getFileCapabilityStates(repoId, "semantic"),
+        unaffected: store.getActiveSemanticPoints(repoId, ["other.js"]),
+        affected: store.getActiveSemanticPoints(repoId, ["entry.ts", "view.tsx"]),
+      };
+    } finally { store.close(); }
+  };
+  try {
+    await writeFile(path.join(root, "entry.ts"), "export function entry() { return 1; }");
+    await writeFile(path.join(root, "view.tsx"), "export const View = () => <div />;");
+    await writeFile(path.join(root, "other.js"), "export function other() { return 2; }");
+    const options = { skipGit: true, includeSemantic: true, semanticProviders: fixtures };
+    // This fixture has an unchanged AST under both dialect versions. Real
+    // native old/new migration is independently tested on separate processes.
+    setVersion("0.23.2");
+    assert.equal((await indexRepository(root, options)).kind, "published");
+    assert.equal((await getRepositoryStatusReadOnly(root, fixtures)).indexState, "current");
+    const before = snapshot();
+    assert.ok(before.affected.length > 0 && before.unaffected.length > 0);
+    setVersion(currentVersions[0]!);
+    const stale = await getRepositoryStatusReadOnly(root, fixtures);
+    assert.equal(stale.indexState, "stale");
+    assert.equal(stale.capabilities.graph.state, "stale");
+    assert.equal(stale.capabilities.lexical.state, "stale");
+    assert.equal(stale.capabilities.semantic.state, "stale");
+    assert.equal(stale.vector.needsSync, true);
+    assert.equal(snapshot().generation, before.generation);
+    const failedWriter = AtlasStore.prototype.writeCandidateLexicalDocuments;
+    try {
+      AtlasStore.prototype.writeCandidateLexicalDocuments = () => { throw new Error("parser migration failure"); };
+      assert.equal((await syncRepository(root, options)).kind, "failed");
+      assert.deepEqual(snapshot(), before);
+    } finally { AtlasStore.prototype.writeCandidateLexicalDocuments = failedWriter; }
+    const migrated = await syncRepository(root, { skipGit: true });
+    assert.equal(migrated.kind, "published", JSON.stringify(migrated));
+    assert.deepEqual([...migrated.incrementalPlan.lexical.dirtyPaths].sort(), ["entry.ts", "view.tsx"]);
+    assert.deepEqual(migrated.incrementalPlan.lexical.reusedPaths, ["other.js"]);
+    const after = snapshot();
+    for (const file of ["entry.ts", "view.tsx"]) {
+      assert.notEqual(after.facts.get(file), before.facts.get(file));
+      assert.equal(after.semantic.get(file)?.state, "stale");
+    }
+    assert.equal(after.facts.get("other.js"), before.facts.get("other.js"));
+    assert.equal(after.semantic.get("other.js")?.state, "ready");
+    assert.deepEqual(after.affected, before.affected);
+    assert.deepEqual(after.unaffected, before.unaffected);
+    const refreshed = await syncRepository(root, options);
+    assert.equal(refreshed.kind, "published", JSON.stringify(refreshed));
+    assert.deepEqual([...refreshed.incrementalPlan.semantic.dirtyPaths].sort(), ["entry.ts", "view.tsx"]);
+    assert.deepEqual(refreshed.incrementalPlan.semantic.reusedPaths, ["other.js"]);
+    const final = snapshot();
+    assert.deepEqual(final.unaffected, before.unaffected);
+    assert.equal((await getRepositoryStatusReadOnly(root, fixtures)).indexState, "current");
+    const noOp = await syncRepository(root, options);
+    assert.equal(noOp.kind, "published");
+    assert.equal(noOp.generationId, final.generation);
+    assert.equal(noOp.counters.filesParsed, 0);
+    assert.equal(noOp.counters.lexicalFilesUpdated, 0);
+  } finally {
+    adapters.forEach((adapter, i) => { adapter.metadata.grammarVersion = currentVersions[i]!; });
+    await rm(root, { recursive: true, force: true });
+  }
+});

@@ -13,7 +13,7 @@ const COMPILER_TOOLS = new Set(["node-gyp", "cc", "gcc", "c++", "g++", "clang", 
 const PARSER_PACKAGES = /^(?:tree-sitter(?:-.+)?|@driftlog\/tree-sitter-dart)$/;
 const EXPECTED = {
   "tree-sitter": "0.25.1",
-  "tree-sitter-typescript": "0.23.2",
+  "tree-sitter-typescript": "0.23.2+codeatlas.import-types.1",
   "tree-sitter-javascript": "0.25.0+codeatlas.jsx-reserved.1.asi.1",
   "tree-sitter-python": "0.25.0",
   "tree-sitter-java": "0.23.5",
@@ -26,8 +26,8 @@ const EXPECTED = {
   "@driftlog/tree-sitter-dart": "1.0.4",
 };
 const SAMPLES = {
-  "a.ts": "export function value(): number { return 1; }",
-  "a.tsx": "export const Page = () => <div />;",
+  "a.ts": "type Imported = import('m').T[]; export function value(): number { return 1; }",
+  "a.tsx": "mock.mock('m', async (load) => ({ ...(await load<typeof import('m')>()) })); export const Page = () => <div />;",
   "a.js": 'var pending\n[1].forEach(() => {});\nexport function value() { return <div class="foo" />; }',
   "a.py": "def value():\n    return 1\n",
   "a.java": "class Value { int value() { return 1; } }",

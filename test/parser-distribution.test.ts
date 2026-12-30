@@ -120,7 +120,7 @@ function fixture() {
 }
 
 function prebuildFixture(root: string) {
-  const native = sources.grammars.filter(({ name }: { name: string }) => ['tree-sitter-kotlin', '@driftlog/tree-sitter-dart', 'tree-sitter-javascript'].includes(name));
+  const native = sources.grammars.filter(({ name }: { name: string }) => ['tree-sitter-kotlin', '@driftlog/tree-sitter-dart', 'tree-sitter-javascript', 'tree-sitter-typescript'].includes(name));
   for (const target of platforms) {
     const directory = path.join(root, '.parser-build', target);
     mkdirSync(directory, { recursive: true });
@@ -299,7 +299,7 @@ test('artifactFiles accepts the Linux runtime plus Kotlin and Dart binaries', as
   try {
     prebuildFixture(root);
     const artifacts = await artifactFiles(path.join(root, '.parser-build'), 'linux-x64');
-    assert.deepEqual(Object.keys(artifacts).sort(), ['tree-sitter-dart.node', 'tree-sitter-javascript.node', 'tree-sitter-kotlin.node', 'tree-sitter-runtime.node']);
+    assert.deepEqual(Object.keys(artifacts).sort(), ['tree-sitter-dart.node', 'tree-sitter-javascript.node', 'tree-sitter-kotlin.node', 'tree-sitter-runtime.node', 'tree-sitter-typescript.node']);
     assert.deepEqual(Object.keys(artifacts['tree-sitter-kotlin.node']), ['bytes', 'sourceSha256', 'addonApiVersion']);
     assert.equal(artifacts['tree-sitter-kotlin.node'].sourceSha256, 'b'.repeat(64));
     assert.equal(artifacts['tree-sitter-runtime.node'].addonApiVersion, '8.9.2');
@@ -416,3 +416,40 @@ function writeFixtureDistribution(root: string, fixtureSources: unknown, distrib
 function fixtureArtifactProvenance(source: { patch?: { sha256: string } }) {
   return { sourceSha256: 'b'.repeat(64), ...(source.patch ? { patchSha256: source.patch.sha256 } : {}) };
 }
+
+test('artifactFiles rejects old native artifacts lacking TypeScript import-type repair', async () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'parser-artifact-input-'));
+  try {
+    prebuildFixture(root);
+    const directory = path.join(root, '.parser-build/linux-x64');
+    const manifestPath = path.join(directory, 'manifest.json');
+    const manifest = JSON.parse(String(readFileSync(manifestPath)));
+    delete manifest.packages['tree-sitter-typescript.node'];
+    rmSync(path.join(directory, 'tree-sitter-typescript.node'));
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    await assert.rejects(artifactFiles(path.join(root, '.parser-build'), 'linux-x64'), /exactly/i);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('verify rejects either unpatched TypeScript or TSX WASM even with matching inventory', () => {
+  for (const file of ['tree-sitter-typescript.wasm', 'tree-sitter-tsx.wasm']) {
+    const root = fixture();
+    try {
+      const packageRoot = path.join(root, 'vendor/parsers/tree-sitter-typescript');
+      const manifestPath = path.join(root, 'vendor/parsers/parser-distribution.json');
+      const manifest = JSON.parse(String(readFileSync(manifestPath)));
+      const record = manifest.packages.find((pkg: { name: string }) => pkg.name === 'tree-sitter-typescript');
+      const bytes = Buffer.from('upstream WASM');
+      writeFileSync(path.join(packageRoot, file), bytes);
+      record.files[file] = sha256(bytes);
+      writeFileSync(manifestPath, JSON.stringify(manifest));
+      const result = run(root, 'verify');
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /unpatched WASM/i);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+});

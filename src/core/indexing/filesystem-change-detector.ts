@@ -5,6 +5,7 @@ import { getLanguageAdapter } from "../graph/parsers/registry.js";
 import type { AtlasCapability, AtlasFileCapabilityState } from "../../storage/atlas/atlas.types.js";
 import type { AtlasStore } from "../../storage/atlas/atlas.store.js";
 import type { ProgressRunner } from "../progress/progress.types.js";
+import { throwIfIndexCancelled } from "./index-cancellation.js";
 import { createFileHash } from "../repository/file-hash.js";
 import type { FactExtractionOutcome } from "../facts/facts-extractor.js";
 import type { ParsedFactsBlob } from "../facts/facts.types.js";
@@ -26,6 +27,7 @@ export type ChangeDetectorOptions = {
   versions: Partial<Record<IndexCapability, string>>;
   candidateFiles?: Set<string>;
   progress?: ProgressRunner;
+  signal?: AbortSignal;
   changeDetection?: ChangeDetectionMode;
   forceFullScan?: boolean;
   onPhaseTiming?: (phase: "scan" | "hash", elapsedMs: number) => void;
@@ -158,7 +160,9 @@ export async function detectFilesystemChanges(
   repoPath: string,
   options: ChangeDetectorOptions,
 ): Promise<IndexingChanges> {
+  throwIfIndexCancelled(options.signal);
   const files = await scanFiles(repoPath, options.progress, options.onPhaseTiming);
+  throwIfIndexCancelled(options.signal);
   const relativeFiles = files.map((file) => repositoryRelativePath(repoPath, file));
   const currentFiles = new Set(relativeFiles);
   const persistedFiles = options.store.getIndexedFilePaths(options.repoId);
@@ -174,7 +178,9 @@ export async function detectFilesystemChanges(
   const fileHashes = new Map<string, string>();
 
   const hashes = async (reporter: { setProgress(current: number, total: number): void }) => {
+    reporter.setProgress(0, files.length);
     for (let index = 0; index < files.length; index += 1) {
+      throwIfIndexCancelled(options.signal);
       const file = files[index];
       const relativeFile = relativeFiles[index];
 
@@ -200,6 +206,7 @@ export async function detectFilesystemChanges(
       await hashes({ setProgress() {} });
     }
     for (const relativeFile of configPaths) {
+      throwIfIndexCancelled(options.signal);
       try {
         fileHashes.set(relativeFile, createFileHash(await fs.readFile(path.join(repoPath, relativeFile), "utf8")));
         currentFiles.add(relativeFile);

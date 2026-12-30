@@ -528,7 +528,7 @@ test("classifies bound dynamic JSX component values without inventing targets", 
   }
 });
 
-test("keeps type-query grammar gaps partial while preserving complete framework syntax", () => {
+test("parses supported import-type queries completely while malformed syntax stays partial", () => {
   const source = [
     "vi.mock('react-router-dom', async (importOriginal) => {",
     "  const actual = await importOriginal<typeof import('react-router-dom')>();",
@@ -545,8 +545,8 @@ test("keeps type-query grammar gaps partial while preserving complete framework 
   const parsed = extractParsedFacts({ language: "tsx", filePath: "src/App.test.tsx", contentHash: "type-query-import", factsVersion: FACTS_VERSION, factsSchemaVersion: FACTS_SCHEMA_VERSION, source });
   assert.equal(parsed.kind, "facts");
   if (parsed.kind !== "facts") return;
-  assert.equal(parsed.facts.parseStatus, "deterministic_partial");
-  assert.ok(parsed.facts.parserDiagnostics.length > 0);
+  assert.equal(parsed.facts.parseStatus, "complete");
+  assert.equal(parsed.facts.parserDiagnostics.length, 0);
   assert.equal(parsed.facts.frameworkSyntax?.complete, true);
   assert.ok(parsed.facts.frameworkSyntax?.nodes.some((item) => item.kind === "jsx" && item.name === "main"));
 

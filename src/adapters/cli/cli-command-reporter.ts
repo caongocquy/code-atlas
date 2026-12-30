@@ -1,6 +1,6 @@
 import { log } from "@clack/prompts";
 
-import { cliProgressRunner } from "./cli-progress-reporter.js";
+import { cliProgressRunner, createCliProgressRunner } from "./cli-progress-reporter.js";
 import { getTerminalCapabilities, startCliPresentation } from "./cli-presentation.js";
 import type { ProgressKind, ProgressReporter, ProgressRunner } from "../../core/progress/progress.types.js";
 import { silentProgressRunner } from "../../core/progress/silent-progress-runner.js";
@@ -66,10 +66,10 @@ const commandSubtitles: Record<CliCommand, string> = {
   workspace: "Workspace federation",
 };
 
-export function createCliCommandReporter(options: { command?: CliCommand; json?: boolean; quiet?: boolean } = {}): CliCommandReporter {
+export function createCliCommandReporter(options: { command?: CliCommand; json?: boolean; quiet?: boolean; cooperativeCancellation?: boolean } = {}): CliCommandReporter {
   const json = options.json === true;
   const quiet = options.quiet === true;
-  const progress = json || quiet ? silentProgressRunner : cliProgressRunner;
+  const progress = json || quiet ? silentProgressRunner : options.cooperativeCancellation ? createCliProgressRunner(true) : cliProgressRunner;
   const capabilities = getTerminalCapabilities();
   if (!json && !quiet && options.command && capabilities.interactive) {
     startCliPresentation(commandSubtitles[options.command], capabilities);
