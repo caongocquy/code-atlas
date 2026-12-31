@@ -28,9 +28,13 @@ export class NativeEmbeddingWorker {
   private busy = false;
   private closing = false;
   private readonly timeoutMs: number;
+  private readonly precision: "fp32" | "q8";
+  private readonly runtimeDirectory?: string;
 
-  constructor(private readonly executable: string, private readonly args: readonly string[], options: { timeoutMs?: number } = {}) {
+  constructor(private readonly executable: string, private readonly args: readonly string[], options: { timeoutMs?: number; precision?: "fp32" | "q8"; runtimeDirectory?: string } = {}) {
     this.timeoutMs = options.timeoutMs ?? 60_000;
+    this.precision = options.precision ?? "fp32";
+    this.runtimeDirectory = options.runtimeDirectory;
   }
 
   get pid(): number | undefined { return this.child?.pid; }
@@ -71,7 +75,13 @@ export class NativeEmbeddingWorker {
     if (this.closing) throw failure("worker is closed");
     let child: ChildProcessWithoutNullStreams;
     try {
-      child = spawn(this.executable, [...this.args], { shell: false, stdio: "pipe", windowsHide: true, cwd: path.dirname(this.executable), env: { PATH: process.env.PATH ?? "", TMPDIR: process.env.TMPDIR ?? "" } });
+      // Do not expose user PATH entries to the Windows native DLL loader.
+      const systemRoot = process.env.SystemRoot ?? process.env.WINDIR;
+      const env = process.platform === "win32" && this.runtimeDirectory
+        ? { PATH: [this.runtimeDirectory, ...(systemRoot ? [path.join(systemRoot, "System32"), systemRoot] : [])].join(path.delimiter),
+            SystemRoot: systemRoot, WINDIR: systemRoot, TEMP: process.env.TEMP, TMP: process.env.TMP }
+        : { PATH: process.env.PATH ?? "", TMPDIR: process.env.TMPDIR ?? "", SystemRoot: systemRoot };
+      child = spawn(this.executable, [...this.args], { shell: false, stdio: "pipe", windowsHide: true, cwd: path.dirname(this.executable), env });
     } catch { throw failure("could not start process"); }
     this.child = child;
     this.exited = new Promise<void>((resolve) => child.once("close", () => {
@@ -84,7 +94,7 @@ export class NativeEmbeddingWorker {
     child.on("error", () => this.fail(failure("process error")));
     child.stdin.on("error", () => this.fail(failure("request pipe error")));
     const hello = await this.request({ op: "hello" }, signal);
-    if (!hello || typeof hello !== "object" || Object.entries(NATIVE_EMBEDDING_HELLO).some(([key, value]) => (hello as Record<string, unknown>)[key] !== value)) {
+    if (!hello || typeof hello !== "object" || Object.entries({ ...NATIVE_EMBEDDING_HELLO, precision: this.precision }).some(([key, value]) => (hello as Record<string, unknown>)[key] !== value)) {
       await this.close();
       throw failure("incompatible handshake");
     }

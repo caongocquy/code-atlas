@@ -13,7 +13,7 @@ export type CodeAtlasRepositoryConfig = {
 };
 
 export type SemanticProviderConfig =
-  | { type: "builtin-local"; model?: string; revision?: string; dimensions?: number; backend?: "rust-ort"; runnerPath?: string }
+  | { type: "builtin-local"; model?: string; revision?: string; dimensions?: number; backend?: "rust-ort"; precision?: "fp32" | "q8"; runnerPath?: string }
   | { type: "openai-compatible"; baseUrl: string; model: string; apiKeyEnv?: string; dimensions?: number };
 
 export type SemanticConfig = {
@@ -55,18 +55,28 @@ function normalizeBaseUrl(value: unknown): string {
   return url.toString().replace(/\/+$/, "");
 }
 
+/** Require an explicitly local, fully qualified native executable path. */
+export function isAbsoluteNativeRunnerPath(value: string): boolean {
+  if (value.includes("\0") || !path.isAbsolute(value)) return false;
+  return process.platform !== "win32" || /^[a-z]:[\\/]/i.test(value);
+}
+
 export function parseSemanticProviderConfig(raw: unknown): SemanticProviderConfig {
   const provider = object(raw, "semantic.provider");
   if (provider.type === "builtin-local") {
-    for (const key of Object.keys(provider)) if (!["type", "model", "revision", "dimensions", "backend", "runnerPath"].includes(key)) throw new Error(`semantic.provider.${key} is not supported.`);
+    for (const key of Object.keys(provider)) if (!["type", "model", "revision", "dimensions", "backend", "precision", "runnerPath"].includes(key)) throw new Error(`semantic.provider.${key} is not supported.`);
     const dimensions = provider.dimensions;
     if (dimensions !== undefined && (!Number.isSafeInteger(dimensions) || Number(dimensions) <= 0)) {
       throw new Error("semantic.provider.dimensions must be a positive integer.");
     }
     const backend = provider.backend;
     if (backend !== undefined && backend !== "rust-ort") throw new Error("semantic.provider.backend must be rust-ort when specified.");
+    const precision = provider.precision;
+    if (precision !== undefined && (backend !== "rust-ort" || (precision !== "fp32" && precision !== "q8"))) {
+      throw new Error("semantic.provider.precision requires rust-ort and must be fp32 or q8.");
+    }
     const runnerPath = provider.runnerPath;
-    if (runnerPath !== undefined && (backend !== "rust-ort" || typeof runnerPath !== "string" || !path.isAbsolute(runnerPath) || runnerPath.includes("\0"))) {
+    if (runnerPath !== undefined && (backend !== "rust-ort" || typeof runnerPath !== "string" || !isAbsoluteNativeRunnerPath(runnerPath))) {
       throw new Error("semantic.provider.runnerPath requires rust-ort and an absolute local path.");
     }
     if (backend === "rust-ort" && (provider.model !== "Xenova/all-MiniLM-L6-v2"
@@ -76,6 +86,7 @@ export function parseSemanticProviderConfig(raw: unknown): SemanticProviderConfi
     return {
       type: "builtin-local",
       ...(backend ? { backend } : {}),
+      ...(precision ? { precision } : {}),
       ...(typeof runnerPath === "string" ? { runnerPath } : {}),
       ...(provider.model === undefined ? {} : { model: modelId(provider.model, "semantic.provider.model") }),
       ...(provider.revision === undefined ? {} : { revision: nonEmptyString(provider.revision, "semantic.provider.revision") }),

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import path from "node:path";
 import { parseSemanticProviderConfig } from "../src/core/config/codeatlas-config.js";
 import { NativeEmbeddingWorker, NATIVE_EMBEDDING_HELLO } from "../src/infrastructure/semantic/native-embedding-worker.js";
 import { createSemanticEmbeddingProvider } from "../src/infrastructure/semantic/provider-factory.js";
@@ -10,8 +11,9 @@ const revision = "751bff37182d3f1213fa05d7196b954e230abad9";
 const script = `
 const readline=require("node:readline");
 const mode=process.argv[1];
+const precision=process.argv[2] || "fp32";
 let seen=0;
-const hello=${JSON.stringify(NATIVE_EMBEDDING_HELLO)};
+const hello={...${JSON.stringify(NATIVE_EMBEDDING_HELLO)},precision};
 const rl=readline.createInterface({input:process.stdin});
 rl.on("line",line=>{
  const req=JSON.parse(line);
@@ -30,14 +32,14 @@ rl.on("line",line=>{
  console.log(JSON.stringify({protocol:1,id:req.id,vectors}));
 });
 `;
-function worker(mode="good", timeoutMs=500){
- return new NativeEmbeddingWorker(process.execPath,["-e",script,mode],{timeoutMs});
+function worker(mode="good", timeoutMs=500, expectedPrecision: "fp32" | "q8" = "fp32", actualPrecision: "fp32" | "q8" = expectedPrecision){
+ return new NativeEmbeddingWorker(process.execPath,["-e",script,mode,actualPrecision],{timeoutMs, precision:expectedPrecision});
 }
 
 test("native local config is explicit, pinned and does not alter default provider identity",()=>{
  const config={ type:"builtin-local",model,revision,dimensions:384 } as const;
  assert.deepEqual(parseSemanticProviderConfig(config),config);
- assert.deepEqual(parseSemanticProviderConfig({...config,backend:"rust-ort",runnerPath:"/approved/native"}),{...config,backend:"rust-ort",runnerPath:"/approved/native"});
+ assert.deepEqual(parseSemanticProviderConfig({...config,backend:"rust-ort",runnerPath:path.resolve("approved/native")}),{...config,backend:"rust-ort",runnerPath:path.resolve("approved/native")});
  for(const bad of [{backend:"other"},{backend:"rust-ort",revision:"main"},{backend:"rust-ort",model:"other/model"},{backend:"rust-ort",dimensions:128},{runnerPath:"/unapproved"},{backend:"rust-ort",runnerPath:"relative"}]){
   assert.throws(()=>parseSemanticProviderConfig({...config,...bad}),/backend|native|runnerPath|pinned|dimensions/i);
  }
@@ -120,5 +122,35 @@ test("untrusted repository runner selection cannot launch without explicit envir
  }finally{
   if(saved===undefined)delete process.env[key];else process.env[key]=saved;
   if(savedHash===undefined)delete process.env[hashKey];else process.env[hashKey]=savedHash;
+ }
+});
+
+test("q8 precision is explicit, pinned to native backend, and has a distinct index identity",()=>{
+ const config={type:"builtin-local",model,revision,dimensions:384,backend:"rust-ort"} as const;
+ assert.deepEqual(parseSemanticProviderConfig({...config,precision:"q8"}),{...config,precision:"q8"});
+ assert.deepEqual(parseSemanticProviderConfig({...config,precision:"fp32"}),{...config,precision:"fp32"});
+ assert.throws(()=>parseSemanticProviderConfig({...config,precision:"fp16"}),/precision/i);
+ assert.throws(()=>parseSemanticProviderConfig({...config,backend:undefined,precision:"q8"}),/precision|backend/i);
+ const fp32=createSemanticEmbeddingProvider(config);
+ const explicit=createSemanticEmbeddingProvider({...config,precision:"fp32"});
+ const q8=createSemanticEmbeddingProvider({...config,precision:"q8"});
+ assert.equal(embeddingProviderIdentity(fp32),embeddingProviderIdentity(explicit));
+ assert.notEqual(embeddingProviderIdentity(fp32),embeddingProviderIdentity(q8));
+ assert.match(q8.version,/q8.*batch32/);
+});
+
+test("native handshake binds configured q8 and rejects an fp32 worker",async()=>{
+ const good=worker("good",1000,"q8");
+ try{assert.equal((await good.embed(["q8"]))[0]?.length,384)}finally{await good.close()}
+ const wrong=worker("good",1000,"q8","fp32");
+ try{await assert.rejects(wrong.embed(["q8"]),/handshake/i)}finally{await wrong.close()}
+ assert.equal(wrong.pid,undefined);
+});
+
+test("Windows native runner configuration rejects drive-relative or root-relative paths",()=>{
+ if(process.platform!=="win32")return;
+ const config={type:"builtin-local",model,revision,dimensions:384,backend:"rust-ort"} as const;
+ for(const runnerPath of [String.raw`C:relative.exe`,String.raw`\runner.exe`,String.raw`\\server\share\runner.exe`]){
+   assert.throws(()=>parseSemanticProviderConfig({...config,runnerPath}),/runnerPath/i);
  }
 });

@@ -106,9 +106,15 @@ const MAX_BATCH: usize = 32;
 
 fn main() -> Result<()> {
     let args: Vec<String> = env::args().collect();
-    if args.len() != 4 || args[1] != "--worker-v1" {
-        return Err("usage: codeatlas-native-embedding-worker --worker-v1 <absolute ORT dylib> <absolute pinned model directory>".into());
+    if !(4..=5).contains(&args.len()) || args[1] != "--worker-v1" {
+        return Err("usage: codeatlas-native-embedding-worker --worker-v1 <absolute ORT library> <absolute pinned model directory> [fp32|q8]".into());
     }
+    let precision = args.get(4).map(String::as_str).unwrap_or("fp32");
+    let model_file = match precision {
+        "fp32" => "onnx/model.onnx",
+        "q8" => "onnx/model_quantized.onnx",
+        _ => return Err("unsupported precision".into()),
+    };
     let library = PathBuf::from(&args[2]);
     let model_dir = PathBuf::from(&args[3]);
     if !library.is_absolute() || !model_dir.is_absolute() || ort::MINOR_VERSION != 30 {
@@ -118,7 +124,7 @@ fn main() -> Result<()> {
     let mut session = Session::builder(&env)?
         .with_optimization_level(GraphOptimizationLevel::All)
         .map_err(|e| e.to_string())?
-        .commit_from_file(model_dir.join("onnx/model.onnx"))?;
+        .commit_from_file(model_dir.join(model_file))?;
     let mut tok = Tokenizer::from_file(model_dir.join("tokenizer.json"))?;
     tok.with_truncation(None)?;
     tok.with_padding(None);
@@ -149,7 +155,7 @@ fn main() -> Result<()> {
             Some("hello") if !initialized => {
                 initialized = true;
                 json!({"protocol":1,"id":expected_id,"model":"Xenova/all-MiniLM-L6-v2",
-                    "revision":"751bff37182d3f1213fa05d7196b954e230abad9","precision":"fp32",
+                    "revision":"751bff37182d3f1213fa05d7196b954e230abad9","precision":precision,
                     "dimensions":384,"batchSize":MAX_BATCH,"runtimeApi":30,
                     "tokenizer":"minilm-js-post-special-truncation-v1"})
             }

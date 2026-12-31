@@ -26,7 +26,7 @@ function providerDetails(provider: SemanticProviderConfig): Record<string, unkno
     type: provider.type,
     ...(provider.model ? { model: provider.model } : {}),
     ...(provider.type === "builtin-local" && provider.revision ? { revision: provider.revision } : {}),
-    ...(provider.type === "builtin-local" && provider.backend ? { backend: provider.backend } : {}),
+    ...(provider.type === "builtin-local" && provider.backend ? { backend: provider.backend, precision: provider.precision ?? "fp32" } : {}),
     ...(provider.type === "openai-compatible" ? {
       baseUrl: provider.baseUrl,
       ...(provider.apiKeyEnv ? { apiKeyEnv: provider.apiKeyEnv } : {}),

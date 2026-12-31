@@ -106,9 +106,10 @@ when it is excluded from source indexing by size.
 ## Experimental native embedding worker (developer only)
 
 The default semantic provider remains Transformers.js + ONNX Runtime. An
-experimental **macOS arm64 only** native FP32 worker can be built from source
+experimental **macOS arm64 / Windows x64** native worker can be built from source
 without changing existing installs or requiring Rust for normal CodeAtlas usage.
-It currently supports only the pinned `Xenova/all-MiniLM-L6-v2` model below.
+It currently supports only the pinned `Xenova/all-MiniLM-L6-v2` model below,
+with FP32 or explicitly selected INT8 (q8) weights.
 
 After provisioning the pinned model with normal `code-atlas semantic setup`,
 build the worker using an existing Rust toolchain:
@@ -118,6 +119,15 @@ cd native/embedding-worker
 cargo build --release --locked
 export CODEATLAS_NATIVE_EMBEDDING_RUNNER="$PWD/target/release/codeatlas-native-embedding-worker"
 export CODEATLAS_NATIVE_EMBEDDING_RUNNER_SHA256="$(shasum -a 256 "$CODEATLAS_NATIVE_EMBEDDING_RUNNER" | cut -d' ' -f1)"
+```
+
+On Windows PowerShell, with an existing working Rust toolchain:
+
+```powershell
+cd native/embedding-worker
+cargo build --release --locked
+$env:CODEATLAS_NATIVE_EMBEDDING_RUNNER = (Resolve-Path target/release/codeatlas-native-embedding-worker.exe).Path
+$env:CODEATLAS_NATIVE_EMBEDDING_RUNNER_SHA256 = (Get-FileHash $env:CODEATLAS_NATIVE_EMBEDDING_RUNNER -Algorithm SHA256).Hash.ToLowerInvariant()
 ```
 
 Only set these environment variables for a worker you have deliberately built and
@@ -137,6 +147,7 @@ Set the repository semantic configuration manually:
     "provider": {
       "type": "builtin-local",
       "backend": "rust-ort",
+      "precision": "fp32",
       "model": "Xenova/all-MiniLM-L6-v2",
       "revision": "751bff37182d3f1213fa05d7196b954e230abad9",
       "dimensions": 384
@@ -146,17 +157,25 @@ Set the repository semantic configuration manually:
 ```
 
 Run `code-atlas semantic test`, then `code-atlas sync`. The backend has a
-distinct provider identity, so sync rebuilds semantic vectors instead of mixing
+distinct provider identity (backend, precision, batch size and verified asset
+hashes), so sync rebuilds semantic vectors instead of mixing
 them with existing embeddings. A missing or invalid worker fails closed; there
-is no automatic fallback to Transformers.js. Remove the backend and runnerPath
+is no automatic fallback to Transformers.js. Remove the backend, precision and runnerPath
 fields and sync to switch back to the default provider. Native setup and
 upgrade commands are not supported by this experiment.
 
-This source-only prototype is **not shipped in npm or portable releases**; no
-Windows, Linux or Intel Mac release support is claimed. A later release would
-need immutable reviewed per-platform binaries, ABI/hash and parity tests,
-distribution and signing verification, without requiring manual build steps.
-INT8 is not enabled here; retrieval evaluation must precede a precision change.
+For INT8, set `"precision": "q8"` and provide the exact pinned quantized model
+`onnx/model_quantized.onnx` beside the existing FP32 asset under the managed
+semantic model cache. Obtain it only from the pinned revision above; expected
+SHA-256 is
+`afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1`.
+The native provider verifies it before running. FP32 remains the default
+precision; q8 is an explicit experiment, not a retrieval-quality recommendation.
+
+Native binaries are **not shipped in npm or portable releases**. No Linux or
+Intel Mac support is claimed. A later release would need immutable reviewed
+per-platform binaries, ABI/hash and parity tests, distribution and signing
+verification, without requiring manual build steps.
 
 ## Optional Next.js application roots
 
