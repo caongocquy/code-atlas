@@ -79,3 +79,39 @@ test("default stdio serves six usable everyday tools; advanced opts into the unc
     await rm(repoPath, { recursive: true, force: true });
   }
 });
+
+test("repository status bounds skipped large files and keeps complete counts and full detail", async () => {
+  const repoPath = await mkdtemp(path.join(tmpdir(), "atlas-compact-scan-"));
+  let compact: Client | undefined;
+  let advanced: Client | undefined;
+  try {
+    await writeFile(path.join(repoPath, "codeatlas.config.json"), JSON.stringify({ version: 1, maxSourceFileBytes: 64 }));
+    await writeFile(path.join(repoPath, "keep.ts"), "export const a = 1;");
+    for (let i = 0; i < 25; i++) {
+      await writeFile(path.join(repoPath, `large-${String(i).padStart(2, "0")}.ts`), "x".repeat(65));
+    }
+    compact = await connect(repoPath);
+    advanced = await connect(repoPath, true);
+    const scan = async (client: Client, detail?: "full") => {
+      const response = await client.callTool({ name: "repository_status", arguments: { repoPath, ...(detail ? { detail } : {}) } });
+      assert.notEqual(response.isError, true, JSON.stringify(response));
+      return (response.structuredContent as { scan: { maxSourceFileBytes: number; skippedLargeFileCount: number; skippedLargeFiles: { path: string; bytes: number }[]; omitted?: Record<string, number>; truncated?: boolean; detailsAvailable?: boolean } }).scan;
+    };
+    const full = await scan(advanced, "full");
+    assert.equal(full.skippedLargeFileCount, 25);
+    assert.equal(full.skippedLargeFiles.length, 25);
+    const bounded = await scan(compact);
+    assert.equal(bounded.maxSourceFileBytes, 64);
+    assert.equal(bounded.skippedLargeFileCount, 25);
+    assert.deepEqual(bounded.skippedLargeFiles, full.skippedLargeFiles.slice(0, 20));
+    assert.equal(bounded.truncated, true);
+    assert.deepEqual(bounded.omitted, { skippedLargeFiles: 5 });
+    assert.equal(bounded.detailsAvailable, true);
+    assert.deepEqual(await scan(compact, "full"), full);
+    assert.deepEqual(await scan(advanced), bounded);
+  } finally {
+    await compact?.close();
+    await advanced?.close();
+    await rm(repoPath, { recursive: true, force: true });
+  }
+});

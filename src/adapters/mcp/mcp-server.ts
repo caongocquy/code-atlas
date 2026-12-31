@@ -402,6 +402,15 @@ export function projectMcpResponse<T extends JsonObject>(result: T, detail: McpD
   if (result.diagnostics && typeof result.diagnostics === "object") {
     output.diagnostics = projectDiagnostics(result.diagnostics as JsonObject, limit);
   }
+  if (result.scan && typeof result.scan === "object" && !Array.isArray(result.scan)) {
+    const scan = result.scan as JsonObject;
+    if (Array.isArray(scan.skippedLargeFiles)) {
+      const items = scan.skippedLargeFiles.slice(0, limit);
+      output.scan = withOmissions({ ...scan, skippedLargeFiles: items }, {
+        skippedLargeFiles: scan.skippedLargeFiles.length - items.length,
+      });
+    }
+  }
   return withOmissions(output, omitted) as T & JsonObject;
 }
 
