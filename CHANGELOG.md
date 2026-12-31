@@ -10,6 +10,8 @@ All notable changes to CodeAtlas are documented here.
 
 - Default to six everyday MCP tools; set `CODE_ATLAS_MCP_MODE=advanced` to expose the complete 41-tool surface. Keep existing tool schemas and annotations for shared tools.
 - Apply a configurable 512 KiB source-file scan cap and scoped nested `.gitignore` rules. Report skipped files and exact counts; compact status bounds the sample while full detail remains available.
+- Opt in to pinned MiniLM INT8 semantic search with `semantic setup --provider builtin-local --precision q8`; verify model assets and keep precision-specific index identities. FP32 remains the default.
+- Provide a source-only experimental Rust ONNX embedding worker for macOS ARM64, Windows x64, and Linux x64 with explicit runner trust, FP32/INT8 support, and cooperative cancellation. Native binaries are not bundled in this release.
 
 ### Performance
 

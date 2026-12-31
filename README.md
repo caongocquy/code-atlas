@@ -35,7 +35,8 @@ an interactive terminal.
 
 The terminal examples on this page are rendered from actual CLI output
 captured on macOS ARM64 in a small, isolated TypeScript demo repository.
-Semantic search is intentionally not configured in this demo.
+The graph and change-intelligence examples do not configure semantic search;
+the INT8 example below uses a separate small repository.
 
 The normal onboarding path needs no model runtime. To bootstrap without indexing
 and build the indexes later, use the advanced opt-out:
@@ -119,6 +120,8 @@ for the new precision rather than mixing incompatible indexes. Setup without
 separate model-ready marker, a pinned batch policy and verified assets; semantic
 upgrade is intentionally disabled while q8 is selected.
 
+![Actual CodeAtlas INT8 semantic status output](docs/assets/readme/cli-semantic-q8.svg)
+
 ## Experimental native embedding worker (developer only)
 
 The default semantic provider remains Transformers.js + ONNX Runtime. An
@@ -180,13 +183,14 @@ is no automatic fallback to Transformers.js. Remove the backend, precision and r
 fields and sync to switch back to the default provider. Native setup and
 upgrade commands are not supported by this experiment.
 
-For INT8, set `"precision": "q8"` and provide the exact pinned quantized model
-`onnx/model_quantized.onnx` beside the existing FP32 asset under the managed
-semantic model cache. Obtain it only from the pinned revision above; expected
-SHA-256 is
+For native INT8, first provision the pinned quantized model with the built-in
+`code-atlas semantic setup --provider builtin-local --precision q8` command,
+then select `"backend": "rust-ort"` and `"precision": "q8"` as above. The
+managed cache includes `onnx/model_quantized.onnx` from the pinned revision;
+expected SHA-256 is
 `afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1`.
-The native provider verifies it before running. FP32 remains the default
-precision; q8 is an explicit experiment, not a retrieval-quality recommendation.
+The native provider verifies it before running and does not download anything.
+FP32 remains the default; q8 is explicit because retrieval rankings can change.
 
 Native binaries are **not shipped in npm or portable releases**. No Linux ARM64 or
 Intel Mac support is claimed. A later release would need immutable reviewed
