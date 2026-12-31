@@ -103,6 +103,22 @@ has its own validation and size limits; the source limit does not relax those
 limits. A file used as configuration can still be acquired as configuration even
 when it is excluded from source indexing by size.
 
+## Optional built-in INT8 semantic search
+
+The default local provider is unchanged. To opt in to the pinned MiniLM INT8
+weights without installing Rust, run:
+
+```bash
+code-atlas semantic setup --provider builtin-local --precision q8
+code-atlas sync
+```
+
+This provisions and probes the pinned model, then sync rebuilds semantic vectors
+for the new precision rather than mixing incompatible indexes. Setup without
+`--precision` followed by sync switches back to the default provider. q8 uses a
+separate model-ready marker, a pinned batch policy and verified assets; semantic
+upgrade is intentionally disabled while q8 is selected.
+
 ## Experimental native embedding worker (developer only)
 
 The default semantic provider remains Transformers.js + ONNX Runtime. An

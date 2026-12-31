@@ -26,7 +26,7 @@ function providerDetails(provider: SemanticProviderConfig): Record<string, unkno
     type: provider.type,
     ...(provider.model ? { model: provider.model } : {}),
     ...(provider.type === "builtin-local" && provider.revision ? { revision: provider.revision } : {}),
-    ...(provider.type === "builtin-local" && provider.backend ? { backend: provider.backend, precision: provider.precision ?? "fp32" } : {}),
+    ...(provider.type === "builtin-local" && provider.backend ? { backend: provider.backend, precision: provider.precision ?? "fp32" } : provider.type === "builtin-local" && provider.precision ? { precision: provider.precision } : {}),
     ...(provider.type === "openai-compatible" ? {
       baseUrl: provider.baseUrl,
       ...(provider.apiKeyEnv ? { apiKeyEnv: provider.apiKeyEnv } : {}),
@@ -68,6 +68,7 @@ export async function setupSemanticProvider(repoPath: string, rawProvider: unkno
       model: localProvider?.model ?? providerConfig.model ?? DEFAULT_LOCAL_EMBEDDING_MODEL,
       revision: localProvider?.revision ?? providerConfig.revision!,
       dimensions: probe.dimensions,
+      ...(providerConfig.precision === "q8" ? { precision: "q8" as const } : {}),
     }
     : { ...providerConfig, dimensions: probe.dimensions };
   const next = {
@@ -83,6 +84,7 @@ export async function setupSemanticProvider(repoPath: string, rawProvider: unkno
         model: localProvider.model!,
         revision: localProvider.revision!,
         dimensions: probe.dimensions,
+        ...(localProvider.precision === "q8" ? { precision: "q8" as const } : {}),
       });
     } catch (error) {
       if (configChanged) await writeRepositoryConfig(root, existing);
@@ -215,6 +217,7 @@ export async function upgradeSemanticProvider(repoPath: string, options: Semanti
   }
   const root = canonicalRepositoryPath(path.resolve(repoPath));
   const previous = config.semantic.provider;
+  if (previous.precision === "q8" && !previous.backend) throw new SemanticProviderError("SEMANTIC_RUNTIME_FAILED", "q8 is pinned; use semantic setup to explicitly select a different precision or model.");
   if (previous.backend) throw new SemanticProviderError("SEMANTIC_RUNTIME_FAILED", "Native prototype model upgrades are unsupported; switch to the default provider explicitly.");
   const candidate: Extract<SemanticProviderConfig, { type: "builtin-local" }> = {
     type: "builtin-local",

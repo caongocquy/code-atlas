@@ -125,12 +125,12 @@ test("untrusted repository runner selection cannot launch without explicit envir
  }
 });
 
-test("q8 precision is explicit, pinned to native backend, and has a distinct index identity",()=>{
+test("q8 precision is explicit, pinned to MiniLM, and has a distinct native index identity",()=>{
  const config={type:"builtin-local",model,revision,dimensions:384,backend:"rust-ort"} as const;
  assert.deepEqual(parseSemanticProviderConfig({...config,precision:"q8"}),{...config,precision:"q8"});
  assert.deepEqual(parseSemanticProviderConfig({...config,precision:"fp32"}),{...config,precision:"fp32"});
  assert.throws(()=>parseSemanticProviderConfig({...config,precision:"fp16"}),/precision/i);
- assert.throws(()=>parseSemanticProviderConfig({...config,backend:undefined,precision:"q8"}),/precision|backend/i);
+ assert.deepEqual(parseSemanticProviderConfig({...config,backend:undefined,precision:"q8"}),{type:"builtin-local",model,revision,dimensions:384,precision:"q8"});
  const fp32=createSemanticEmbeddingProvider(config);
  const explicit=createSemanticEmbeddingProvider({...config,precision:"fp32"});
  const q8=createSemanticEmbeddingProvider({...config,precision:"q8"});

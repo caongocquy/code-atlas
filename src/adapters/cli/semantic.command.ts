@@ -17,6 +17,7 @@ type SetupFlags = {
   provider?: "builtin-local" | "openai-compatible";
   model?: string;
   revision?: string;
+  precision?: "q8";
   baseUrl?: string;
   apiKeyEnv?: string;
 };
@@ -27,6 +28,7 @@ export async function runSemanticCommand(args: string[], cwd = path.resolve(".")
     throw new Error("Usage: code-atlas semantic <setup|status|test|upgrade|disable|clean> [path] [options]");
   }
   const parsed = parseSemanticArgs(args.slice(1));
+  if (action !== "setup" && parsed.flags.precision) throw new Error("--precision is a semantic setup option.");
   const repoPath = parsed.paths[0] ? path.resolve(cwd, parsed.paths[0]) : cwd;
   const reporter = createCliCommandReporter({ command: "semantic", json: parsed.json });
   let result: unknown;
@@ -82,7 +84,7 @@ function parseSemanticArgs(args: string[]): { paths: string[]; json: boolean; fl
     const arg = args[index]!;
     if (arg === "--json") { json = true; continue; }
     const key = arg.slice(2);
-    if (arg.startsWith("--") && ["provider", "model", "revision", "base-url", "api-key-env"].includes(key)) {
+    if (arg.startsWith("--") && ["provider", "model", "revision", "precision", "base-url", "api-key-env"].includes(key)) {
       const value = args[++index];
       if (!value || value.startsWith("--")) throw new Error(`${arg} requires a value.`);
       if (key === "provider") {
@@ -90,6 +92,7 @@ function parseSemanticArgs(args: string[]): { paths: string[]; json: boolean; fl
         flags.provider = value;
       } else if (key === "model") flags.model = value;
       else if (key === "revision") flags.revision = value;
+      else if (key === "precision") { if (value !== "q8") throw new Error("--precision must be q8."); flags.precision = value; }
       else if (key === "base-url") flags.baseUrl = value;
       else flags.apiKeyEnv = value;
       continue;
@@ -103,6 +106,7 @@ function parseSemanticArgs(args: string[]): { paths: string[]; json: boolean; fl
 
 async function providerConfig(flags: SetupFlags, allowPrompt = true) {
   let providerType = flags.provider;
+  if (flags.precision && providerType !== "builtin-local") throw new Error("--precision q8 requires --provider builtin-local.");
   const modelDefault = DEFAULT_LOCAL_EMBEDDING_MODEL;
   if (!providerType) {
     if (!allowPrompt || !process.stdin.isTTY || !process.stdout.isTTY) {
@@ -147,6 +151,7 @@ async function providerConfig(flags: SetupFlags, allowPrompt = true) {
       type: "builtin-local" as const,
       ...(flags.model ? { model: flags.model } : {}),
       ...(flags.revision ? { revision: flags.revision } : {}),
+      ...(flags.precision ? { precision: flags.precision } : {}),
     };
   }
   if (!flags.baseUrl || !flags.model) throw new Error("OpenAI-compatible setup requires --base-url and --model.");

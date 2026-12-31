@@ -122,3 +122,21 @@ test("managed local availability is offline and requires a committed model manif
     await rm(runtimeDirectory, { recursive: true, force: true });
   }
 });
+
+test("explicit q8 requires the pinned MiniLM identity and never reuses an FP32 marker", async () => {
+  const runtimeDirectory = await mkdtemp(path.join(os.tmpdir(), "code-atlas-q8-"));
+  const config = { type: "builtin-local" as const, model: "Xenova/all-MiniLM-L6-v2", revision: "751bff37182d3f1213fa05d7196b954e230abad9", dimensions: 384 };
+  try {
+    await markManagedModelInstalled(runtimeDirectory, config);
+    const fp32 = createTransformersLocalEmbeddingProvider(config, { runtimeDirectory });
+    const q8 = createTransformersLocalEmbeddingProvider({ ...config, precision: "q8" }, { runtimeDirectory });
+    assert.equal(await fp32.isAvailable(), true);
+    assert.equal(await q8.isAvailable(), false);
+    assert.notEqual(q8.version, fp32.version);
+    assert.match(q8.version, /q8.*batch32/);
+    assert.equal(q8.required, true);
+    await assert.rejects(q8.embedBatch(["test"]), /q8|asset|pinned/i);
+    assert.throws(() => createTransformersLocalEmbeddingProvider({ ...config, revision: "main", precision: "q8" }), /pinned/i);
+    assert.throws(() => createTransformersLocalEmbeddingProvider({ ...config, model: "example/model", precision: "q8" }), /pinned/i);
+  } finally { await rm(runtimeDirectory, { recursive: true, force: true }); }
+});

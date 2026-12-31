@@ -72,8 +72,8 @@ export function parseSemanticProviderConfig(raw: unknown): SemanticProviderConfi
     const backend = provider.backend;
     if (backend !== undefined && backend !== "rust-ort") throw new Error("semantic.provider.backend must be rust-ort when specified.");
     const precision = provider.precision;
-    if (precision !== undefined && (backend !== "rust-ort" || (precision !== "fp32" && precision !== "q8"))) {
-      throw new Error("semantic.provider.precision requires rust-ort and must be fp32 or q8.");
+    if (precision !== undefined && (precision !== "q8" && (precision !== "fp32" || backend !== "rust-ort"))) {
+      throw new Error("semantic.provider.precision must be q8, or fp32 with rust-ort.");
     }
     const runnerPath = provider.runnerPath;
     if (runnerPath !== undefined && (backend !== "rust-ort" || typeof runnerPath !== "string" || !isAbsoluteNativeRunnerPath(runnerPath))) {
@@ -83,14 +83,22 @@ export function parseSemanticProviderConfig(raw: unknown): SemanticProviderConfi
       || provider.revision !== "751bff37182d3f1213fa05d7196b954e230abad9" || provider.dimensions !== 384)) {
       throw new Error("The experimental native backend requires the pinned MiniLM model, revision and 384 dimensions.");
     }
+    if (precision === "q8" && backend === undefined && (
+      (provider.model !== undefined && provider.model !== "Xenova/all-MiniLM-L6-v2")
+      || (provider.revision !== undefined && provider.revision !== "751bff37182d3f1213fa05d7196b954e230abad9")
+      || (provider.dimensions !== undefined && provider.dimensions !== 384))) {
+      throw new Error("q8 requires the pinned MiniLM model, revision and 384 dimensions.");
+    }
     return {
       type: "builtin-local",
       ...(backend ? { backend } : {}),
       ...(precision ? { precision } : {}),
       ...(typeof runnerPath === "string" ? { runnerPath } : {}),
-      ...(provider.model === undefined ? {} : { model: modelId(provider.model, "semantic.provider.model") }),
-      ...(provider.revision === undefined ? {} : { revision: nonEmptyString(provider.revision, "semantic.provider.revision") }),
-      ...(dimensions === undefined ? {} : { dimensions: dimensions as number }),
+      ...(precision === "q8" && backend === undefined ? { model: "Xenova/all-MiniLM-L6-v2", revision: "751bff37182d3f1213fa05d7196b954e230abad9", dimensions: 384 } : {
+        ...(provider.model === undefined ? {} : { model: modelId(provider.model, "semantic.provider.model") }),
+        ...(provider.revision === undefined ? {} : { revision: nonEmptyString(provider.revision, "semantic.provider.revision") }),
+        ...(dimensions === undefined ? {} : { dimensions: dimensions as number }),
+      }),
     };
   }
   if (provider.type === "openai-compatible") {

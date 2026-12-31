@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { EMBEDDING_BATCH_SIZE } from "../../config/constants.js";
 import os from "node:os";
 import path from "node:path";
 
@@ -9,6 +11,27 @@ import { SemanticProviderError } from "../../core/semantic/semantic-provider-err
 
 export const DEFAULT_LOCAL_EMBEDDING_MODEL = "Xenova/all-MiniLM-L6-v2";
 const DEFAULT_REVISION = "main";
+export const PINNED_Q8_REVISION = "751bff37182d3f1213fa05d7196b954e230abad9";
+const Q8_ASSETS = {
+  "tokenizer.json": "da0e79933b9ed51798a3ae27893d3c5fa4a201126cef75586296df9b4d2c62a0",
+  "tokenizer_config.json": "9261e7d79b44c8195c1cada2b453e55b00aeb81e907a6664974b4d7776172ab3",
+  "config.json": "7135149f7cffa1a573466c6e4d8423ed73b62fd2332c575bf738a0d033f70df7",
+  "onnx/model_quantized.onnx": "afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1",
+} as const;
+
+async function verifyQ8Assets(directory: string): Promise<void> {
+  try {
+    for (const [relative, expected] of Object.entries(Q8_ASSETS)) {
+      const file = path.join(directory, relative);
+      if (!(await fs.lstat(file)).isFile()) throw new Error("not a regular file");
+      const hash = createHash("sha256");
+      for await (const bytes of createReadStream(file)) hash.update(bytes);
+      if (hash.digest("hex") !== expected) throw new Error("hash mismatch");
+    }
+  } catch (cause) {
+    throw new SemanticProviderError("SEMANTIC_RUNTIME_FAILED", "Pinned q8 model assets missing or invalid; run semantic setup --provider builtin-local --precision q8.", { cause });
+  }
+}
 
 type PipelineOutput = { tolist(): unknown };
 export type TransformersFeaturePipeline = (texts: string[], options: { pooling: "mean"; normalize: true }) => Promise<PipelineOutput>;
@@ -17,6 +40,7 @@ export type TransformersPipelineOptions = {
   cache_dir: string;
   local_files_only: boolean;
   device: "cpu";
+  dtype?: "q8";
   progress_callback?: (event: { status: string; progress?: number; file?: string }) => void;
 };
 export type TransformersPipelineLoader = (
@@ -62,7 +86,7 @@ export type TransformersLocalProviderOptions = {
   onProgress?: (event: { status: string; progress?: number; file?: string }) => void;
 };
 
-export type ManagedModelIdentity = { model: string; revision: string; dimensions: number };
+export type ManagedModelIdentity = { model: string; revision: string; dimensions: number; precision?: "q8" };
 
 function modelKey(model: string, revision: string): string {
   return createHash("sha256").update(`${model}\n${revision}`).digest("hex").slice(0, 24);
@@ -121,12 +145,17 @@ export function createTransformersLocalEmbeddingProvider(
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(model)) {
     throw new SemanticProviderError("SEMANTIC_RUNTIME_FAILED", "The managed local model must be a Hugging Face model ID in namespace/name form.");
   }
-  const requestedRevision = input.revision ?? DEFAULT_REVISION;
+  const q8 = input.precision === "q8";
+  const requestedRevision = input.revision ?? (q8 ? PINNED_Q8_REVISION : DEFAULT_REVISION);
+  if (q8 && (model !== DEFAULT_LOCAL_EMBEDDING_MODEL || requestedRevision !== PINNED_Q8_REVISION || (input.dimensions !== undefined && input.dimensions !== 384))) {
+    throw new SemanticProviderError("SEMANTIC_RUNTIME_FAILED", "q8 requires the pinned MiniLM model, revision and 384 dimensions.");
+  }
   const runtimeDirectory = options.runtimeDirectory ?? managedSemanticRuntimeDirectory();
   const allowRemoteModels = options.allowRemoteModels ?? false;
   const load = options.loader ?? loadTransformersPipeline;
   let resolvedRevision: string | undefined = /^[a-f0-9]{40}$/i.test(requestedRevision) ? requestedRevision.toLowerCase() : undefined;
-  let dimensions = input.dimensions ?? 0;
+  let dimensions = input.dimensions ?? (q8 ? 384 : 0);
+  let checkedQ8: Promise<void> | undefined;
   let pipelinePromise: Promise<TransformersFeaturePipeline> | undefined;
 
   async function loadPipeline(): Promise<TransformersFeaturePipeline> {
@@ -138,13 +167,26 @@ export function createTransformersLocalEmbeddingProvider(
     }
     const cacheDirectory = path.join(runtimeDirectory, "models", modelKey(model, resolvedRevision));
     await fs.mkdir(cacheDirectory, { recursive: true });
-    return load(model, {
+    const modelDirectory = path.join(cacheDirectory, model, resolvedRevision);
+    const ensureQ8 = () => checkedQ8 ??= verifyQ8Assets(modelDirectory);
+    let localOnly = !allowRemoteModels;
+    if (q8) {
+      try { await ensureQ8(); localOnly = true; }
+      catch (error) {
+        checkedQ8 = undefined;
+        if (!allowRemoteModels) throw error;
+      }
+    }
+    const pipeline = await load(model, {
       revision: resolvedRevision,
       cache_dir: cacheDirectory,
-      local_files_only: !allowRemoteModels,
+      local_files_only: localOnly,
       device: "cpu",
+      ...(q8 ? { dtype: "q8" as const } : {}),
       ...(options.onProgress ? { progress_callback: options.onProgress } : {}),
     });
+    if (q8) await ensureQ8();
+    return pipeline;
   }
 
   async function getPipeline(): Promise<TransformersFeaturePipeline> {
@@ -159,21 +201,25 @@ export function createTransformersLocalEmbeddingProvider(
   return {
     id: "transformers-local",
     preferLengthGroupedBatches: true,
+    ...(q8 ? { required: true } : {}),
     get model() { return model; },
     get revision() { return resolvedRevision ?? requestedRevision; },
-    get version() { return `${model}@${resolvedRevision ?? requestedRevision}`; },
+    get version() { return `${model}@${resolvedRevision ?? requestedRevision}${q8 ? `:q8:batch${EMBEDDING_BATCH_SIZE}:length-grouped-v1:${Q8_ASSETS["onnx/model_quantized.onnx"]}` : ""}`; },
     get dimensions() { return dimensions; },
     async isAvailable() {
       if (!resolvedRevision) return false;
       try {
-        const metadata = JSON.parse(await fs.readFile(path.join(runtimeDirectory, "versions", `${modelKey(model, resolvedRevision)}.json`), "utf8")) as ManagedModelIdentity;
-        return metadata.model === model && metadata.revision === resolvedRevision && metadata.dimensions > 0;
+        const metadata = JSON.parse(await fs.readFile(path.join(runtimeDirectory, "versions", `${modelKey(model, resolvedRevision)}${q8 ? "-q8" : ""}.json`), "utf8")) as ManagedModelIdentity;
+        if (metadata.model !== model || metadata.revision !== resolvedRevision || metadata.dimensions <= 0 || (q8 && (metadata.precision !== "q8" || metadata.dimensions !== 384))) return false;
+        if (q8) await (checkedQ8 ??= verifyQ8Assets(path.join(runtimeDirectory, "models", modelKey(model, resolvedRevision), model, resolvedRevision)));
+        return true;
       } catch {
         return false;
       }
     },
     async embedBatch(texts) {
       if (texts.length === 0) return [];
+      if (q8 && texts.length > EMBEDDING_BATCH_SIZE) throw new SemanticProviderError("SEMANTIC_RUNTIME_FAILED", "q8 batch exceeds the pinned maximum.");
       const pipeline = await getPipeline();
       let result: unknown;
       try {
@@ -202,7 +248,7 @@ export async function markManagedModelInstalled(
   runtimeDirectory: string,
   identity: ManagedModelIdentity,
 ): Promise<void> {
-  const key = modelKey(identity.model, identity.revision);
+  const key = modelKey(identity.model, identity.revision) + (identity.precision === "q8" ? "-q8" : "");
   const versionsDirectory = path.join(runtimeDirectory, "versions");
   await fs.mkdir(versionsDirectory, { recursive: true });
   await atomicWrite(path.join(versionsDirectory, `${key}.json`), `${JSON.stringify(identity, null, 2)}\n`);
