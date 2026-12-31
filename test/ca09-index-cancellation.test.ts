@@ -298,3 +298,24 @@ test("quiet cancellation preserves silent output and exits 130 without publishin
     const release=await acquireIndexWriterLock(root);await release();
   }finally{await rm(root,{recursive:true,force:true});}
 });
+
+test("cooperative terminal reports elapsed work while a phase has no count", async () => {
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  const script = `
+    import { runProgressTask } from ${JSON.stringify(pathToFileURL(path.resolve("src/adapters/cli/cli-progress-reporter.ts")).href)};
+    Object.defineProperty(process.stdout, "isTTY", { value: true });
+    Object.defineProperty(process.stdout, "columns", { value: 100 });
+    await runProgressTask("Index", async reporter => {
+      reporter.update("Writing graph index", true);
+      await new Promise(resolve => setTimeout(resolve, 1250));
+      reporter.update("Publishing index (atomic commit)", true);
+    }, "default", true);
+  `;
+  const env = { ...process.env, CI: "false", NO_COLOR: "1" };
+  const { stdout } = await promisify(execFile)(process.execPath, ["--import", tsxLoader, "--input-type=module", "-e", script], { env, timeout: 10_000 });
+  assert.match(stdout, /Writing graph index.*1s elapsed/);
+  assert.match(stdout, /Publishing index \(atomic commit\)/);
+  assert.match(stdout, /Index complete/);
+  assert.doesNotMatch(stdout, /Publishing index \(atomic commit\).*1s elapsed/);
+});

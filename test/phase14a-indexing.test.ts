@@ -733,3 +733,59 @@ test("semantic batching groups local lengths without changing vector-to-chunk as
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("semantic indexing yields queued cancellation before starting another embedding batch", async () => {
+  const repoPath = await mkdtemp(path.join(tmpdir(), "code-atlas-semantic-cancel-"));
+  const fixtures = semanticFixtures();
+  const controller = new AbortController();
+  try {
+    await writeFile(path.join(repoPath, "source.ts"), Array.from({ length: 80 }, (_, i) => `export function source${i}() { return ${i}; }`).join("\n"));
+    const baseline = await indexRepository(repoPath, { skipGit: true });
+    assert.equal(baseline.kind, "published");
+    const embed = fixtures.embeddingProvider.embedBatch;
+    fixtures.embeddingProvider.embedBatch = async (texts) => {
+      if (fixtures.embeddingProvider.calls === 0) setImmediate(() => controller.abort());
+      return embed(texts);
+    };
+    const result = await indexRepository(repoPath, { skipGit: true, includeSemantic: true, semanticProviders: fixtures, signal: controller.signal });
+    assert.equal(result.kind, "failed");
+    assert.equal(result.failure.kind, "cancelled");
+    assert.equal(fixtures.embeddingProvider.calls, 1, "queued cancellation must prevent the next batch");
+    assert.equal(fixtures.upsertCalls, 0);
+    const store = new AtlasStore(path.join(repoPath, ".codeatlas", "atlas.db"));
+    try { assert.equal(store.getActiveGenerationId(getRepositoryIdentity(repoPath).id), baseline.generationId); }
+    finally { store.close(); }
+    assert.equal((await syncRepository(repoPath, { skipGit: true, includeSemantic: true, semanticProviders: fixtures })).kind, "published");
+  } finally { await rm(repoPath, { recursive: true, force: true }); }
+});
+
+test("indexing reports real stage boundaries and completed file counts through atomic publish", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "atlas-progress-stages-"));
+  const messages: string[] = [];
+  const forced = new Map<string, boolean | undefined>();
+  const reporter = { update(message: string, force?: boolean) { messages.push(message); forced.set(message, force); }, setProgress() {} };
+  const progress = {
+    update: reporter.update,
+    async run<T>(title: string, work: (r: typeof reporter) => T | Promise<T>) { messages.push(title); return work(reporter); },
+    async runAll(tasks: readonly { work: (r: typeof reporter) => void | Promise<void> }[]) { for (const task of tasks) await task.work(reporter); },
+  };
+  try {
+    await writeFile(path.join(root, "a.ts"), "export function a() { return 1; }\n");
+    await writeFile(path.join(root, "b.ts"), "export function b() { return 2; }\n");
+    const result = await indexRepository(root, { skipGit: true, includeSemantic: true, semanticProviders: semanticFixtures(), progress });
+    assert.equal(result.kind, "published");
+    const expected = ["Scanning repository", "Hashing files", "Reading source files — 0/2", "Reading source files — 2/2", "Parsing repository — 0/2", "Parsing repository — 2/2", "Preparing language resolution", "Resolving language relationships", "Writing graph index", "Detecting frameworks", "Analyzing framework relationships", "Writing framework index", "Building lexical documents — 0/2", "Building lexical documents — 2/2", "Writing lexical index", "Preparing semantic chunks", "Embedding semantic chunks 0/2", "Embedding semantic chunks 2/2", "Writing semantic index", "Preparing index metadata", "Publishing index", "Publishing index (validating, then atomic commit)"];
+    let previous = -1;
+    for (const stage of expected) {
+      const next = messages.indexOf(stage, previous + 1);
+      assert.ok(next > previous, `Missing or out-of-order stage ${stage}: ${messages.join(" | ")}`);
+      previous = next;
+    }
+    for (const stage of expected.slice(2).filter((stage) => stage !== "Resolving language relationships")) assert.equal(forced.get(stage), true, stage);
+    messages.length = 0;
+    const noop = await syncRepository(root, { skipGit: true, progress });
+    assert.equal(noop.kind, "published");
+    assert.ok(messages.includes("No changes — reusing current index"));
+    assert.ok(!messages.includes("Publishing index (validating, then atomic commit)"));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

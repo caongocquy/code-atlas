@@ -1,4 +1,4 @@
-import { throwIfIndexCancelled } from "../indexing/index-cancellation.js";
+import { throwIfIndexCancelled, yieldIndexCancellation } from "../indexing/index-cancellation.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 
@@ -78,7 +78,7 @@ export async function prepareSemanticCandidateFromFacts(
   for (const batch of batches) {
     throwIfIndexCancelled(signal);
     const vectors = await embeddingProvider.embedBatch(batch.map(({ text }) => text));
-    throwIfIndexCancelled(signal);
+    if (signal) await yieldIndexCancellation(signal);
     if (vectors.length !== batch.length) throw new Error(`Embedding batch mismatch: expected ${batch.length}, received ${vectors.length}`);
     for (let index = 0; index < batch.length; index += 1) {
       const item = batch[index], vector = vectors[index];
