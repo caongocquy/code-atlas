@@ -75,6 +75,34 @@ code-atlas disconnect codex
 code-atlas disconnect --all
 ```
 
+## Source scanning
+
+By default CodeAtlas indexes supported source files and Markdown up to 512 KiB
+(524288 bytes), inclusive. Larger files are skipped before reading their source.
+Root and nested `.gitignore` rules apply to files in their respective directories,
+including files already tracked by Git; negation cannot reopen a pruned parent.
+CodeAtlas also keeps its hard safety exclusions and does not follow symlinks or
+descend into nested Git repositories.
+
+To change the source limit for one repository, add a positive integer in bytes to
+its root `codeatlas.config.json` (e.g. 2097152 for 2 MiB):
+
+```json
+{
+  "version": 1,
+  "maxSourceFileBytes": 2097152
+}
+```
+
+Run `code-atlas status` to see the limit and number of skipped files, or
+`code-atlas status --json` for the relative paths and byte sizes. Index and sync
+report the same skipped files; run `code-atlas sync` after changing the limit
+or ignore rules to add/remove affected index entries. A current index covers
+eligible files, not the skipped files. Framework/module configuration discovery
+has its own validation and size limits; the source limit does not relax those
+limits. A file used as configuration can still be acquired as configuration even
+when it is excluded from source indexing by size.
+
 ## Optional Next.js application roots
 
 For nested Next.js App Router applications, explicitly map each application root

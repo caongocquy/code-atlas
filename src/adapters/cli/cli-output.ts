@@ -137,6 +137,7 @@ export function formatIndexResult(result: IndexPipelineResult): string {
   const repository: PresentationRow[] = [
     { label: "Repository", value: result.repoPath, tone: "muted" },
     { label: "Indexed files", value: result.graph.files },
+    ...(result.scan?.skippedLargeFileCount ? [{ label: "Skipped oversized files", value: `${result.scan.skippedLargeFileCount} (> ${result.scan.maxSourceFileBytes} bytes)` }] : []),
     { label: "Symbols", value: result.graph.nodes },
     { label: "Relationships", value: result.graph.edges },
   ];
@@ -199,6 +200,8 @@ export function formatRepositoryStatus(status: RepositoryStatus): string {
     renderSection("Repository", renderKeyValueRows([
       { label: "Path", value: status.repository.path, tone: "muted" },
       { label: "Files", value: status.repository.sourceFiles },
+      { label: "Source file cap", value: `${status.scan.maxSourceFileBytes} bytes` },
+      ...(status.scan.skippedLargeFileCount ? [{ label: "Skipped oversized files", value: status.scan.skippedLargeFileCount }] : []),
       { label: "Index", value: status.indexState },
       { label: "Detected stacks", value: status.excludes.stacks.join(", ") || "none" },
       { label: "Effective excludes", value: status.excludes.summary, tone: "muted" },

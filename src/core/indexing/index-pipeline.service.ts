@@ -597,7 +597,7 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
       recordIndexWork(counters, "scipReused");
       const reused = {
         kind: "published" as const, repositoryId: repoId, generationId: activeGenerationId!, published: true as const,
-        generationReused: true, incrementalPlan: {
+        generationReused: true, scan: changes.scan, incrementalPlan: {
           graph: { mode: "reuse", dirtyPaths: [], reusedPaths: sourcePaths, reasons: [] },
           lexical: { mode: "reuse", dirtyPaths: [], reusedPaths: changes.relativeFiles, reasons: [] },
           semantic: { mode: "reuse", dirtyPaths: [], reusedPaths: activeSemanticEnabled ? sourcePaths : [], reasons: [] },
@@ -1219,7 +1219,7 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
         dirtyPaths: [...frameworkAnalyzePaths], reusedPaths: frameworkInvalidation.reusePaths.filter((file) => !frameworkAnalyzePaths.has(file)), reasons: frameworkInvalidation.reasons },
       scip: { rerun: shouldRunScip, fingerprint: scipFingerprint, reasons: shouldRunScip ? ["scip_inputs_or_compatibility_changed"] : [] },
     };
-    const published = { incrementalPlan, kind: "published" as const, repositoryId: repoId, generationId: generation.id, plan, published: true as const, frameworkConfig, ...legacy };
+    const published = { scan: changes.scan, incrementalPlan, kind: "published" as const, repositoryId: repoId, generationId: generation.id, plan, published: true as const, frameworkConfig, ...legacy };
     const finalTimings = phaseTimer.snapshot();
     if (finalTimings) Object.assign(published, { phaseTimingsMs: finalTimings });
     Object.defineProperty(published, "counters", {

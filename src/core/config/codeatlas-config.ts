@@ -6,6 +6,7 @@ export type CodeAtlasRepositoryConfig = {
   gate?: Record<string, unknown>;
   semantic?: SemanticConfig;
   excludes?: string[];
+  maxSourceFileBytes?: number;
   framework?: { next: { applicationRoots: NextApplicationRoot[] } };
 };
 
@@ -136,7 +137,7 @@ function parseFrameworkConfig(raw: unknown): CodeAtlasRepositoryConfig["framewor
 export function parseCodeAtlasRepositoryConfig(raw: unknown): CodeAtlasRepositoryConfig {
   const root = object(raw, "codeatlas.config.json");
   for (const key of Object.keys(root)) {
-    if (!["version", "architecture", "gate", "semantic", "excludes", "framework"].includes(key)) {
+    if (!["version", "architecture", "gate", "semantic", "excludes", "framework", "maxSourceFileBytes"].includes(key)) {
       throw new Error(`codeatlas.config.json.${key} is not supported.`);
     }
   }
@@ -147,8 +148,13 @@ export function parseCodeAtlasRepositoryConfig(raw: unknown): CodeAtlasRepositor
   ))) {
     throw new Error("codeatlas.config.json.excludes must contain repository-relative ignore patterns.");
   }
+  const maxSourceFileBytes = root.maxSourceFileBytes;
+  if (maxSourceFileBytes !== undefined && (!Number.isSafeInteger(maxSourceFileBytes) || Number(maxSourceFileBytes) <= 0)) {
+    throw new Error("codeatlas.config.json.maxSourceFileBytes must be a positive integer (bytes).");
+  }
   return {
     version: 1,
+    ...(maxSourceFileBytes === undefined ? {} : { maxSourceFileBytes: maxSourceFileBytes as number }),
     ...(root.architecture === undefined ? {} : { architecture: object(root.architecture, "architecture") }),
     ...(root.gate === undefined ? {} : { gate: object(root.gate, "gate") }),
     ...(root.semantic === undefined ? {} : { semantic: parseSemanticConfig(root.semantic) }),
