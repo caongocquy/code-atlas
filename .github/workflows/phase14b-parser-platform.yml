@@ -75,6 +75,12 @@ jobs:
               # introduced on that branch, failing closed without a trusted base.
               base=$(git merge-base refs/remotes/origin/master HEAD) || exit 1
               git merge-base --is-ancestor "$base" HEAD || exit 1
+            elif [[ "$EVENT_NAME" == push && "$EVENT_REF" == refs/tags/v* ]]; then
+              # A release tag labels an already merged commit; its zero before
+              # SHA is not a new historical change. Preserve qualification for
+              # protected paths in that commit and reject off-master tags.
+              git merge-base --is-ancestor HEAD refs/remotes/origin/master || exit 1
+              base=$(git rev-parse --verify HEAD^1) || exit 1
             else
               base=d2570bd789095d82442ff332beb36a5ddd998194
             fi

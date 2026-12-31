@@ -274,3 +274,55 @@ test("release attachment uploads exactly eight verified files and rejects invali
     }
   }
 });
+
+test("GitHub Release follows successful npm publication instead of racing the tag push", () => {
+  assert.match(publish, /github-release:\s*\n\s+needs: publish/);
+  assert.match(publish, /uses: \.\/\.github\/workflows\/release\.yml/);
+  assert.match(publish, /tag: \$\{\{ github\.ref_name \}\}/);
+  assert.match(release, /workflow_call:/);
+  assert.match(release, /workflow_dispatch:/);
+  assert.doesNotMatch(release, /on:\s*\n\s+push:/);
+  assert.match(release, /npm view "@showdar2112\/code-atlas@\$VERSION" version gitHead --json/);
+  assert.match(release, /git rev-parse HEAD/);
+  assert.match(release, /Registry returned unexpected Git commit/);
+});
+
+test("release registry gate rejects same version from the wrong Git commit and retries only 404", () => {
+  const script = release.match(/ {10}set -euo pipefail\n {10}expected_commit=.+\n[\s\S]*?(?=\n\n {2}github-release:)/)?.[0];
+  assert.ok(script, "Expected actual registry gate shell step");
+  const stub = `
+    git() { printf '%s\\n' "$EXPECTED_COMMIT"; }
+    sleep() { :; }
+    npm() {
+      if [[ "$SCENARIO" == temporary_404 && ! -f "$RUNNER_TEMP/retried" ]]; then
+        touch "$RUNNER_TEMP/retried"
+        echo E404 >&2
+        return 1
+      fi
+      if [[ "$SCENARIO" == denied ]]; then echo E401 >&2; return 2; fi
+      printf '%s\\n' "$REGISTRY_JSON"
+    }
+  `;
+  const revision = "a".repeat(40);
+  for (const [scenario, metadata, ok] of [
+    ["matched", {version:"1.10.1",gitHead:revision}, true],
+    ["temporary_404", {version:"1.10.1",gitHead:revision}, true],
+    ["version_mismatch", {version:"1.10.0",gitHead:revision}, false],
+    ["commit_mismatch", {version:"1.10.1",gitHead:"b".repeat(40)}, false],
+    ["denied", {}, false],
+  ] as const) {
+    const temp = mkdtempSync(path.join(tmpdir(), "atlas-release-registry-"));
+    try {
+      const result = spawnSync("bash", ["-c", stub + "\n" + script], {
+        cwd: root, encoding: "utf8", timeout: 10_000,
+        env: { ...process.env, VERSION:"1.10.1", RUNNER_TEMP:temp, SCENARIO:scenario,
+          EXPECTED_COMMIT:revision, REGISTRY_JSON:JSON.stringify(metadata) },
+      });
+      assert.ifError(result.error);
+      assert.equal(result.status === 0, ok, scenario + ": " + result.stderr);
+      if (scenario === "commit_mismatch") assert.match(result.stderr, /unexpected Git commit/);
+      if (scenario === "temporary_404") assert.match(result.stdout, /retry 1\/60/);
+      if (scenario === "denied") assert.match(result.stderr, /E401/);
+    } finally { rmSync(temp, { recursive:true, force:true }); }
+  }
+});

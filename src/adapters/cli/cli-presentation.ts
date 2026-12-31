@@ -111,9 +111,9 @@ export function renderStatusLine(
   detail?: string,
   capabilities: TerminalCapabilities = getTerminalCapabilities(),
 ): string {
-  const marker = state === "ready" || state === "success" ? "✓"
+  const marker = state === "ready" || state === "success" || state === "connected" ? "✓"
     : state === "error" || state === "failed" ? "✗"
-      : ["not_configured", "not_indexed", "disabled"].includes(state) ? "○" : "!";
+      : ["not_configured", "not_indexed", "disabled", "disconnected"].includes(state) ? "○" : "!";
   const markerColor = marker === "✓" ? colors(capabilities).green : marker === "✗" ? colors(capabilities).red : marker === "!" ? colors(capabilities).yellow : colors(capabilities).gray;
   return `${colors(capabilities).gray(label)}  ${markerColor(marker)} ${state}${detail ? `  ${colors(capabilities).gray(detail)}` : ""}`;
 }

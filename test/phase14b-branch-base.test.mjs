@@ -45,3 +45,16 @@ test('first branch push compares with verified master merge base, not historical
     assert.throws(() => f.changed('push', '0'.repeat(40), 'refs/heads/release/test'));
   } finally { rmSync(f.root, { recursive: true, force: true }); }
 });
+
+test('release tag creation compares only its verified master commit to its first parent', () => {
+  const f = fixture();
+  try {
+    f.git('update-ref', 'refs/remotes/origin/master', 'HEAD');
+    assert.deepEqual(f.changed('push', '0'.repeat(40), 'refs/tags/v1.10.1'), ['package.json']);
+    writeFileSync(path.join(f.root, 'src/core/graph/symbol.ts'), 'export const old = 2;');
+    f.git('add', '.'); f.git('commit', '-m', 'not on master');
+    assert.throws(() => f.changed('push', '0'.repeat(40), 'refs/tags/v1.10.2'));
+    f.git('update-ref', 'refs/remotes/origin/master', 'HEAD');
+    assert.deepEqual(f.changed('push', '0'.repeat(40), 'refs/tags/v1.10.2'), ['src/core/graph/symbol.ts']);
+  } finally { rmSync(f.root, { recursive: true, force: true }); }
+});

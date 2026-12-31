@@ -280,7 +280,7 @@ export function formatIntegrationStatuses(statuses: IntegrationStatus[]): string
     renderSection("Connections", statuses.map((status) => renderStatusLine(
       status.displayName,
       status.connection.state,
-      status.connection.state,
+      undefined,
       capabilities,
     ), capabilities), capabilities),
   ].join("\n\n");

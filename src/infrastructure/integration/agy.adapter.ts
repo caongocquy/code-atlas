@@ -31,9 +31,24 @@ export class AgyIntegration implements IntegrationAdapter {
   constructor(private readonly environment: ResolvedIntegrationEnvironment) {}
 
   async detect(_context: IntegrationContext) {
-    return (await commandAvailable("agy", this.environment))
-      ? { state: "installed" as const, evidence: "agy executable found on PATH" }
-      : { state: "not_detected" as const, evidence: "agy executable not found on PATH" };
+    if (await commandAvailable("agy", this.environment)) {
+      return { state: "installed" as const, evidence: "agy executable found on PATH" };
+    }
+    // Desktop-only installations may not expose a CLI. Only treat an existing,
+    // valid Antigravity-specific MCP file as safely configurable; never infer
+    // Antigravity from Gemini CLI settings or malformed/empty arbitrary files.
+    for (const scope of ["user", "project"] as const) {
+      const configPath = agyConfigPath(this.environment, scope);
+      try {
+        const { file, value } = await readJsoncConfig(configPath);
+        if (file.exists && isJsonObject(value.mcpServers)) {
+          return { state: "installed" as const, evidence: `Antigravity MCP config found at ${configPath}` };
+        }
+      } catch {
+        // Connection status reports invalid configuration and prevents batch writes.
+      }
+    }
+    return { state: "not_detected" as const, evidence: "No agy executable or valid Antigravity MCP config found" };
   }
 
   async status(options: IntegrationOptions): Promise<ConnectionStatus> {

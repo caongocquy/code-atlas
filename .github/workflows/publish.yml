@@ -208,3 +208,11 @@ jobs:
             cat "$error_file" >&2
             exit "$query_status"
           fi
+
+  github-release:
+    needs: publish
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ github.ref_name }}

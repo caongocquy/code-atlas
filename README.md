@@ -287,7 +287,8 @@ CodeAtlas currently supports nine first-class integrations:
 Antigravity uses the [documented MCP configuration](https://antigravity.google/docs/mcp/):
 user scope by default (`~/.gemini/config/mcp_config.json`), or
 `--scope project` (`.agents/mcp_config.json`). Automatic detection uses the
-`agy` executable on PATH; use explicit connect if it is not on PATH.
+`agy` executable on PATH or an existing valid Antigravity MCP config. If neither
+is available, use explicit `code-atlas connect agy`. Check with `code-atlas integrations agy`.
 
 Use the registry-driven selector for a terminal workflow:
 
