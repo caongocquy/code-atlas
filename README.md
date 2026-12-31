@@ -33,9 +33,9 @@ an interactive terminal.
 
 ![Actual CodeAtlas init output](docs/assets/readme/cli-init.svg)
 
-The terminal examples on this page are actual CLI outputs captured on macOS
-ARM64 from a small, isolated TypeScript demo repository. Semantic search is
-intentionally not configured in this demo.
+The terminal examples on this page are rendered from actual CLI output
+captured on macOS ARM64 in a small, isolated TypeScript demo repository.
+Semantic search is intentionally not configured in this demo.
 
 The normal onboarding path needs no model runtime. To bootstrap without indexing
 and build the indexes later, use the advanced opt-out:
