@@ -4,7 +4,24 @@ All notable changes to CodeAtlas are documented here.
 
 ## [Unreleased]
 
-## [1.10.1] - Unreleased
+## [1.11.0] - Unreleased
+
+### Added
+
+- Default to six everyday MCP tools; set `CODE_ATLAS_MCP_MODE=advanced` to expose the complete 41-tool surface. Keep existing tool schemas and annotations for shared tools.
+- Apply a configurable 512 KiB source-file scan cap and scoped nested `.gitignore` rules. Report skipped files and exact counts; compact status bounds the sample while full detail remains available.
+
+### Performance
+
+- Bound concurrent source hashing without changing deterministic result order, cancellation, or error handling.
+
+### Fixed
+
+- Keep interactive indexing progress animated during synchronous work, with a responsive compact CLI wordmark and refreshed terminal-output renders in the README.
+- Detect Antigravity Desktop from an existing valid AGY MCP configuration and accurately label connected integrations.
+- Sequence GitHub Release creation after successful npm publication and verify the exact registry version and Git commit. Route verified release-tag diffs against their first parent instead of unrelated historical changes.
+
+## [1.10.1] - 2026-12-31
 
 ### Added
 
