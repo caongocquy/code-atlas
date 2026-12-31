@@ -15,7 +15,7 @@ const { StdioClientTransport } = require("@modelcontextprotocol/sdk/client/stdio
 const fixture = await mkdtemp(path.join(os.tmpdir(), "ca01-packed-"));
 await writeFile(path.join(fixture, "source.ts"), Array.from({ length: 30 }, (_, i) => `export function boundedEvidence${i}() { return "${"shared evidence ".repeat(30)}"; }`).join("\n"));
 const client = new Client({ name: "ca01-packed-gate", version: "1" });
-const transport = new StdioClientTransport({ command: process.execPath, args: [path.resolve(consumer, "node_modules/@showdar2112/code-atlas/dist/cli.js"), "mcp"], stderr: "pipe" });
+const transport = new StdioClientTransport({ command: process.execPath, args: [path.resolve(consumer, "node_modules/@showdar2112/code-atlas/dist/cli.js"), "mcp"], env: { CODE_ATLAS_MCP_MODE: "advanced" }, stderr: "pipe" });
 let stderr = "";
 transport.stderr?.on("data", chunk => { stderr += chunk.toString(); });
 const evidence = { node: process.version, platform: process.platform, arch: process.arch, version: require(packagePath).version, modes: [] };

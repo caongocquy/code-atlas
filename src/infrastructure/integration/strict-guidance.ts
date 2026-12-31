@@ -54,6 +54,8 @@ function guidanceBody(): string {
     "",
     "Use CodeAtlas for structural and relationship analysis when useful. Exact text, UI literals, and small isolated changes can use grep and direct source reads.",
     "",
+    "Use the advertised MCP tools. If a specialized tool is not listed, use its CodeAtlas CLI command or opt into advanced MCP mode (CODE_ATLAS_MCP_MODE=advanced).",
+    "",
     "After changing indexed source or configuration:",
     "- finish implementation and run validation",
     "- sync once against the final tree, then run final structural verification",

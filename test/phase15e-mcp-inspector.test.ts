@@ -84,7 +84,7 @@ function runInspector(method: string, options: { homePath: string; toolName?: st
     inspectorCliPath(),
     "--cli", process.execPath, "--import", pathToFileURL(tsxLoader).href, cliPath, "mcp",
     "--",
-    "--method", method,
+    "-e", "CODE_ATLAS_MCP_MODE=advanced", "--method", method,
     "--format", "json",
     ...(options.toolName ? ["--tool-name", options.toolName] : []),
     ...(options.toolArgs ? ["--tool-args-json", JSON.stringify(options.toolArgs)] : []),

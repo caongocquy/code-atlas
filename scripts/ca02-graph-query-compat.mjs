@@ -24,7 +24,7 @@ function inspectorCall(checkout, home, method, toolName, args) {
   const command = [
     inspector, "--cli", process.execPath, "--import", pathToFileURL(loader).href,
     path.join(checkout, "src/cli.ts"), "mcp", "--",
-    "--method", method, "--format", "json",
+    "-e", "CODE_ATLAS_MCP_MODE=advanced", "--method", method, "--format", "json",
     ...(toolName ? ["--tool-name", toolName] : []),
     ...(args ? ["--tool-args-json", JSON.stringify(args)] : []),
   ];

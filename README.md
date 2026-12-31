@@ -376,7 +376,66 @@ shell PATH. It can be pasted into any compatible stdio MCP client.
 ## MCP tools
 
 Start CodeAtlas as an MCP server with `code-atlas mcp`, or let a configured agent
-start the persisted stdio launcher.
+start the persisted stdio launcher. **Compact is the default:** only six tools
+are advertised to the agent, so the host spends fewer context tokens on tool
+schemas.
+
+| Everyday task | Default tool |
+| --- | --- |
+| Check index freshness | `repository_status` |
+| Find relevant code | `search_code` |
+| Inspect a known symbol or file | `get_symbol` |
+| Assemble bounded task evidence | `compile_task_context` |
+| Assess structural blast radius | `impact` |
+| Review Git changes | `inspect_change` |
+
+Use the normal file reader on paths returned by these tools. Use the CLI for
+index maintenance (`code-atlas index`, `code-atlas sync`) and specialized change
+analysis (`code-atlas affected-tests`, `code-atlas explain-incomplete`,
+`code-atlas graph-delta`, `code-atlas architecture-drift`, `code-atlas change-gate`).
+The server's initialize instructions also describe these fallbacks.
+
+### Advanced MCP surface
+
+All 41 original tools remain available, with their original names, inputs and
+responses, when `CODE_ATLAS_MCP_MODE=advanced` is set in the **MCP server's**
+environment. Existing launcher commands and arguments stay the same.
+If you have scripts or agent instructions that refer to advanced tools, opt in
+before restarting the MCP connection; compact mode will not accept hidden tool
+calls. To refresh an older managed AGENTS.md block, run `code-atlas init --no-index`.
+
+For a manual launch:
+
+```sh
+CODE_ATLAS_MCP_MODE=advanced code-atlas mcp
+```
+
+PowerShell:
+
+```powershell
+$env:CODE_ATLAS_MCP_MODE = "advanced"
+code-atlas mcp
+```
+
+For a JSON-based host such as Antigravity, Cursor or Claude Code, add the
+following to the existing `code-atlas` server object (retain its installed
+`command` and `args`):
+
+```json
+{
+  "env": { "CODE_ATLAS_MCP_MODE": "advanced" }
+}
+```
+
+For Codex TOML, add `CODE_ATLAS_MCP_MODE = "advanced"` in
+`[mcp_servers.code-atlas.env]`. For OpenCode local MCP server configuration,
+use `"environment": { "CODE_ATLAS_MCP_MODE": "advanced" }` instead.
+Reconnect or restart the host after changing the server environment. Remove
+the variable (or set it to `compact`) to return to the default. A fresh
+`code-atlas connect` may regenerate a managed launch entry, so reapply the
+host's advanced environment setting if needed.
+
+The advanced surface includes the everyday tools above and specialized tools:
 
 | Task | Tool | When to use |
 | --- | --- | --- |
@@ -400,10 +459,11 @@ start the persisted stdio launcher.
 | Trace a path | `trace` | Follow a bounded relationship path |
 | Inspect retrieval | `inspect_retrieval` | Understand search and context stages |
 
-MCP `tools/list` publishes a description and input schema for each tool. The
+MCP `tools/list` publishes a description and input schema for each advertised tool. The
 descriptions guide tool choice: use `search_code` for matching-code lookup,
 `get_symbol` when the symbol is known, `compile_task_context` to assemble bounded
-task evidence, and `context_read` to deliver a selected file. Schemas
+task evidence, and (advanced mode) `context_read` to deliver a selected file within
+a task lifecycle. Schemas
 include field guidance and constraints. Each tool also publishes the standard
 `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint`
 annotations. These are hints for MCP clients, not access controls. Current tool
@@ -438,7 +498,7 @@ Focused and compact omit repeated retrieval stage/context representations.
 `inspect_retrieval` exposes its primary fused ranking as `results` when `stages`
 is omitted; selecting `stages` retains the existing stage field names. Explicit
 source inclusion in compact mode uses prefixes up to 160 UTF-16 units.
-Use `context_read` to deliver source and `get_symbol` to resolve indexed identity.
+Use a direct source read (or advanced `context_read` in a task lifecycle) to deliver source and `get_symbol` to resolve indexed identity.
 
 | `response` option | Contract |
 | --- | --- |

@@ -345,7 +345,8 @@ const details: Record<string, string[]> = {
   mcp: [
     "Usage: code-atlas mcp",
     "",
-    "Start the CodeAtlas MCP server over stdio.",
+    "Start the CodeAtlas MCP server over stdio (six everyday tools by default).",
+    "Set CODE_ATLAS_MCP_MODE=advanced in the server environment for all 41 tools.",
   ],
   serve: [
     "Usage: code-atlas serve [path]",

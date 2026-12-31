@@ -11,7 +11,7 @@ import { createMcpServer } from "../src/adapters/mcp/mcp-server.js";
 import { AtlasStore } from "../src/storage/atlas/atlas.store.js";
 
 async function connectedClient() {
-  const server = createMcpServer();
+  const server = createMcpServer("advanced");
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "phase-10-test-client", version: "1.0.0" });
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);

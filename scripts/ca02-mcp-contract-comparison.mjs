@@ -24,7 +24,7 @@ function request(cwd, method, home, toolName, toolArgs) {
   const args = [
     inspector, "--cli", process.execPath, "--import", pathToFileURL(tsx).href,
     path.join(cwd, "src", "cli.ts"), "mcp", "--",
-    "--method", method, "--format", "json",
+    "-e", "CODE_ATLAS_MCP_MODE=advanced", "--method", method, "--format", "json",
     ...(toolName ? ["--tool-name", toolName] : []),
     ...(toolArgs ? ["--tool-args-json", JSON.stringify(toolArgs)] : []),
   ];

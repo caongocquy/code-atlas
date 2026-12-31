@@ -217,6 +217,7 @@ function registerJsonTool(
   description: string,
   schema: z.ZodType,
   handler: (args: JsonObject) => Promise<unknown>,
+  surface: McpToolSurface,
 ): void {
   const inputSchema = optimizedTools.has(name) && schema instanceof z.ZodObject
     ? schema.safeExtend({ response: responseOptionsSchema.optional() }) : schema;
@@ -232,6 +233,11 @@ function registerJsonTool(
       if (readResponseGeneration(repoPath) !== generation) throw new McpResponseError("stale_cursor", "Index changed during retrieval; restart without cursor.");
       return jsonResult(optimizeResponse(name, input, value as JsonObject, generation, responseKeys.get(server)!));
     } catch (error) {
+      if (surface === "compact" && error instanceof McpToolError && error.code === "index_required") {
+        return errorResult(new McpToolError(error.code, error.message, {
+          ...error.details, next: "Run code-atlas index or code-atlas sync in the repository first.",
+        }));
+      }
       return errorResult(error);
     }
   });
@@ -682,13 +688,35 @@ async function closeProviders(providers: DefaultProviderSet | undefined): Promis
   closeConfiguredProviders(providers);
 }
 
-export function createMcpServer(): McpServer {
+export type McpToolSurface = "compact" | "advanced";
+
+// Keep the programmatic factory's historical full contract; the stdio entry
+// point explicitly selects the compact surface unless the host opts in.
+const compactToolNames = new Set(["repository_status", "search_code", "get_symbol", "compile_task_context", "impact", "inspect_change"]);
+const compactInstructions = "Use repository_status before relying on indexed evidence. If the index is missing or stale, run code-atlas index or code-atlas sync in the repository. For source, directly read the files identified by search_code, get_symbol or compile_task_context. For affected tests, incomplete evidence, structural delta, architecture drift or change policy, use the corresponding code-atlas CLI command (affected-tests, explain-incomplete, graph-delta, architecture-drift, change-gate). All 41 MCP tools are available by setting CODE_ATLAS_MCP_MODE=advanced in the server environment and restarting the client connection. Do not interpret incomplete evidence as proof of absence.";
+
+export function createMcpServer(surface: McpToolSurface = "advanced"): McpServer {
   const server = new McpServer({
     name: "code-atlas",
     version: packageJson.version,
-  });
+  }, surface === "compact" ? { instructions: compactInstructions } : undefined);
 
-  registerJsonTool(server, "repository_status", "Check repository index and capability readiness when availability or freshness is unknown.", z.object({
+  const register = (
+    name: string,
+    description: string,
+    schema: z.ZodType,
+    handler: (args: JsonObject) => Promise<unknown>,
+  ): void => {
+    if (surface === "compact" && !compactToolNames.has(name)) return;
+    const compactDescription = name === "compile_task_context"
+      ? "Assemble bounded task evidence for explicit file/symbol anchors or known changedPaths. Use search_code to find anchors, then read selected source files directly. Use inspect_change for Git revisions, not file lists."
+      : name === "impact"
+        ? "Analyze a structural blast radius across callers, importers, and inheritance."
+        : description;
+    registerJsonTool(server, name, surface === "compact" ? compactDescription : description, schema, handler, surface);
+  };
+
+  register("repository_status", "Check repository index and capability readiness when availability or freshness is unknown.", z.object({
     repoPath: repoInput,
     detail: z.enum(["compact", "full"]).describe("compact returns bounded output; full returns all available details.").optional().default("compact"),
     includeOptionalCapabilities: z.boolean().describe("Initialize only currently configured local optional capabilities before reporting status.").optional().default(false),
@@ -707,7 +735,7 @@ export function createMcpServer(): McpServer {
     }
   });
 
-  registerJsonTool(server, "search_code", "Find matching code in the indexed repository; use get_symbol when the symbol is already known.", z.object({
+  register("search_code", "Find matching code in the indexed repository; use get_symbol when the symbol is already known.", z.object({
     ...commonInput,
     query: queryInput,
     mode: z.enum(["lexical", "hybrid"]).describe("lexical uses FTS5; hybrid combines semantic and lexical results when the configured provider and index are compatible, and otherwise returns lexical-only results for semantic states such as not_configured or stale.").optional().default("lexical"),
@@ -758,7 +786,7 @@ export function createMcpServer(): McpServer {
     }
   });
 
-  registerJsonTool(server, "get_symbol", "Retrieve one known symbol or file from the indexed graph.", z.object({
+  register("get_symbol", "Retrieve one known symbol or file from the indexed graph.", z.object({
     ...commonInput,
     query: queryInput,
   }).strict(), async (args) => withGraph(resolveRepo(args.repoPath as string | undefined), async (context) => {
@@ -774,7 +802,7 @@ export function createMcpServer(): McpServer {
     };
   }));
 
-  registerJsonTool(server, "context_read", "Safely read and deliver a selected file while recording the context delivery.", z.object({
+  register("context_read", "Safely read and deliver a selected file while recording the context delivery.", z.object({
     repoPath: repoInput,
     file: z.string().min(1),
     sessionId: z.string().min(1).describe("Lifecycle session identifier for the exact context state."),
@@ -786,7 +814,7 @@ export function createMcpServer(): McpServer {
     projection: CONTEXT_AWARE_SOURCE_PROJECTION,
   }));
 
-  registerJsonTool(server, "compile_task_context", "Assemble bounded task evidence for explicit file/symbol anchors. Example: {task: 'Audit lazy routes', anchors: [{kind: 'file', path: 'src/app/router/routes.tsx'}]}. Use changedPaths for known changed files; inspect_change instead analyzes Git revisions, not file lists. Use search_code for matching-code lookup and context_read to deliver a selected file.", z.object({
+  register("compile_task_context", "Assemble bounded task evidence for explicit file/symbol anchors. Example: {task: 'Audit lazy routes', anchors: [{kind: 'file', path: 'src/app/router/routes.tsx'}]}. Use changedPaths for known changed files; inspect_change instead analyzes Git revisions, not file lists. Use search_code for matching-code lookup and context_read to deliver a selected file.", z.object({
     task: z.string().min(1),
     repoPath: repoInput,
     anchors: z.array(z.union([
@@ -817,7 +845,7 @@ export function createMcpServer(): McpServer {
     z.object({ kind: z.literal("file"), path: z.string().min(1) }).strict(),
     z.object({ kind: z.literal("symbol"), path: z.string().min(1).optional(), name: z.string().min(1) }).strict(),
   ]);
-  registerJsonTool(server, "start_task_context", "Create a durable task context lifecycle and publish initial evidence for a task.", z.object({
+  register("start_task_context", "Create a durable task context lifecycle and publish initial evidence for a task.", z.object({
     repoPath: repoInput,
     task: z.string().min(1),
     anchors: z.array(lifecycleAnchor).describe("Known file or symbol anchors that seed the lifecycle evidence.").optional(),
@@ -828,8 +856,8 @@ export function createMcpServer(): McpServer {
     try { return await startTaskContext({ task: args.task as string, anchors: args.anchors as never, budget: args.budget as never, ttlSeconds: args.ttlSeconds as number | undefined, detail: args.detail as "compact" | "full" | undefined }, { repositoryPath: resolveRepo(args.repoPath as string | undefined) }); }
     catch (error) { if (error instanceof TaskContextLifecycleDomainError && error.operationError.code === "compiler_validation_failed" && error.operationError.message === "Repository graph is not indexed.") throw new McpToolError("index_required", error.operationError.message, { repositoryPath: resolveRepo(args.repoPath as string | undefined), next: "Call index_repository or sync_repository first." }); throw error; }
   });
-  registerJsonTool(server, "refresh_task_context", "Refresh a known task context lifecycle and publish a new generation.", z.object({ repoPath: repoInput, taskContextId: z.string().min(1).describe("Task context lifecycle identifier to refresh."), budget: z.object({ maxItems: z.number().int().positive().optional(), maxEstimatedTokens: z.number().int().positive().optional() }).strict().optional(), detail: z.enum(["compact", "full"]).describe("compact returns bounded output; full returns all available details.").optional() }).strict(), async (args) => refreshTaskContext({ taskContextId: args.taskContextId as string, budget: args.budget as never, detail: args.detail as "compact" | "full" | undefined }, { repositoryPath: resolveRepo(args.repoPath as string | undefined) }));
-  registerJsonTool(server, "close_task_context", "Close a known task context lifecycle; repeated close requests have no further effect.", z.object({ repoPath: repoInput, taskContextId: z.string().min(1).describe("Task context lifecycle identifier to close.") }).strict(), async (args) => closeTaskContext({ taskContextId: args.taskContextId as string }, { repositoryPath: resolveRepo(args.repoPath as string | undefined) }));
+  register("refresh_task_context", "Refresh a known task context lifecycle and publish a new generation.", z.object({ repoPath: repoInput, taskContextId: z.string().min(1).describe("Task context lifecycle identifier to refresh."), budget: z.object({ maxItems: z.number().int().positive().optional(), maxEstimatedTokens: z.number().int().positive().optional() }).strict().optional(), detail: z.enum(["compact", "full"]).describe("compact returns bounded output; full returns all available details.").optional() }).strict(), async (args) => refreshTaskContext({ taskContextId: args.taskContextId as string, budget: args.budget as never, detail: args.detail as "compact" | "full" | undefined }, { repositoryPath: resolveRepo(args.repoPath as string | undefined) }));
+  register("close_task_context", "Close a known task context lifecycle; repeated close requests have no further effect.", z.object({ repoPath: repoInput, taskContextId: z.string().min(1).describe("Task context lifecycle identifier to close.") }).strict(), async (args) => closeTaskContext({ taskContextId: args.taskContextId as string }, { repositoryPath: resolveRepo(args.repoPath as string | undefined) }));
 
   const relationTools = [
     ["find_callers", findCallers, "Find symbols that call into a known target; use impact for the wider structural blast radius."],
@@ -838,7 +866,7 @@ export function createMcpServer(): McpServer {
     ["find_imported_by", findImportedBy, "Find files whose imports reference the target; use find_imports for the reverse direction."],
   ] as const;
   for (const [name, relation, description] of relationTools) {
-    registerJsonTool(server, name, description, z.object({
+    register(name, description, z.object({
       ...commonInput,
       query: queryInput,
     }).strict(), async (args) => withGraph(resolveRepo(args.repoPath as string | undefined), async (context) => {
@@ -849,7 +877,7 @@ export function createMcpServer(): McpServer {
     }));
   }
 
-  registerJsonTool(server, "impact", "Analyze a structural blast radius across callers, importers, and inheritance; use a find_* tool for one single relation.", z.object({
+  register("impact", "Analyze a structural blast radius across callers, importers, and inheritance; use a find_* tool for one single relation.", z.object({
     ...commonInput,
     query: queryInput,
     maxDepth: z.number().int().min(0).max(10).describe("Bound structural traversal depth for the blast-radius analysis.").optional(),
@@ -883,7 +911,7 @@ export function createMcpServer(): McpServer {
     ...changeSourceShape,
     maxDepth: z.number().int().min(0).max(10).describe("Bound structural traversal depth while mapping changed-symbol impact.").optional(),
   }).strict().superRefine(validateChangeSource);
-  registerJsonTool(server, "inspect_change", "Inspect Git working/staged/commit/range changes and map changed symbols to their structural blast radius. No paths field: for explicit files use compile_task_context({task: 'Audit router', anchors: [{kind: 'file', path: 'src/app/router/routes.tsx'}]}); for Git changes use inspect_change({mode: 'working'}) or inspect_change({mode: 'range', base: 'main', head: 'HEAD'}).", inspectChangeSchema, async (args) => {
+  register("inspect_change", "Inspect Git working/staged/commit/range changes and map changed symbols to their structural blast radius. No paths field: for explicit files use compile_task_context({task: 'Audit router', anchors: [{kind: 'file', path: 'src/app/router/routes.tsx'}]}); for Git changes use inspect_change({mode: 'working'}) or inspect_change({mode: 'range', base: 'main', head: 'HEAD'}).", inspectChangeSchema, async (args) => {
     const detail = args.detail as McpDetail | undefined;
     const mode = (args.mode as InspectChangeInput["mode"] | undefined) ?? "working";
     const result = mode === "commit"
@@ -897,7 +925,7 @@ export function createMcpServer(): McpServer {
   const affectedTestsSchema = inspectChangeSchema.extend({
     maxTests: z.number().int().min(1).max(1_000).optional(),
   });
-  registerJsonTool(server, "affected_tests", "Find tests structurally affected by Git changes and identify affected code with no indexed test evidence.", affectedTestsSchema, async (args) => {
+  register("affected_tests", "Find tests structurally affected by Git changes and identify affected code with no indexed test evidence.", affectedTestsSchema, async (args) => {
     const detail = args.detail as McpDetail | undefined;
     const mode = (args.mode as InspectChangeInput["mode"] | undefined) ?? "working";
     const options = { maxDepth: args.maxDepth as number | undefined, maxTests: args.maxTests as number | undefined };
@@ -929,7 +957,7 @@ export function createMcpServer(): McpServer {
     if (value.scope !== "repository" && mode !== "commit" && has("commit")) context.addIssue({ code: "custom", path: ["commit"], message: "commit is only valid in commit mode" });
     if (value.scope !== "repository" && mode !== "range" && (has("base") || has("head"))) context.addIssue({ code: "custom", path: ["base"], message: "base and head are only valid in range mode" });
   });
-  registerJsonTool(server, "explain_incomplete", "Explain why CodeAtlas evidence may be incomplete and what should be verified directly.", explainIncompleteSchema, async (args) => projectMcpResponse(await explainIncomplete(resolveRepo(args.repoPath as string | undefined), {
+  register("explain_incomplete", "Explain why CodeAtlas evidence may be incomplete and what should be verified directly.", explainIncompleteSchema, async (args) => projectMcpResponse(await explainIncomplete(resolveRepo(args.repoPath as string | undefined), {
     scope: args.scope as "repository" | "change" | "tests" | undefined,
     mode: args.mode as "working" | "staged" | "commit" | "range" | undefined,
     commit: args.commit as string | undefined,
@@ -941,7 +969,7 @@ export function createMcpServer(): McpServer {
   const graphDeltaSchema = z.object(changeSourceShape).strict().superRefine(validateChangeSource).extend({
     maxEdges: z.number().int().min(1).max(10_000).optional(),
   });
-  registerJsonTool(server, "graph_delta", "Compare structural relationships before and after Git changes.", graphDeltaSchema, async (args) => {
+  register("graph_delta", "Compare structural relationships before and after Git changes.", graphDeltaSchema, async (args) => {
     const mode = (args.mode as GraphDeltaInput["mode"] | undefined) ?? "working";
     const options = { maxEdges: args.maxEdges as number | undefined };
     const result = mode === "commit"
@@ -957,7 +985,7 @@ export function createMcpServer(): McpServer {
     maxEdges: z.number().int().min(1).max(10_000).optional(),
     configPath: z.string().min(1).optional(),
   }).strict().superRefine(validateChangeSource);
-  registerJsonTool(server, "architecture_drift", "Detect architectural violations and dependency cycles introduced or resolved by Git changes.", architectureDriftSchema, async (args) => {
+  register("architecture_drift", "Detect architectural violations and dependency cycles introduced or resolved by Git changes.", architectureDriftSchema, async (args) => {
     const mode = (args.mode as ArchitectureDriftInput["mode"] | undefined) ?? "working";
     const options = { maxEdges: args.maxEdges as number | undefined, configPath: args.configPath as string | undefined };
     const result = mode === "commit"
@@ -974,7 +1002,7 @@ export function createMcpServer(): McpServer {
     maxTests: z.number().int().min(1).max(1_000).optional(),
     maxEdges: z.number().int().min(1).max(10_000).optional(),
   }).strict().superRefine(validateChangeSource);
-  registerJsonTool(server, "change_gate", "Evaluate Git changes against the repository's deterministic CodeAtlas Change Gate policy.", changeGateSchema, async (args) => {
+  register("change_gate", "Evaluate Git changes against the repository's deterministic CodeAtlas Change Gate policy.", changeGateSchema, async (args) => {
     const mode = (args.mode as ChangeGateInput["mode"] | undefined) ?? "working";
     const options = {
       maxDepth: args.maxDepth as number | undefined,
@@ -989,7 +1017,7 @@ export function createMcpServer(): McpServer {
     return projectMcpResponse(result as unknown as JsonObject, args.detail as McpDetail | undefined);
   });
 
-  registerJsonTool(server, "trace", "Follow a graph path between two known endpoints; use impact to inspect a broader blast radius.", z.object({
+  register("trace", "Follow a graph path between two known endpoints; use impact to inspect a broader blast radius.", z.object({
     ...commonInput,
     from: queryInput,
     to: queryInput,
@@ -1018,7 +1046,7 @@ export function createMcpServer(): McpServer {
   const executionFlowMessage = z.object({ kind: z.literal("message_consumer"), id: z.string().min(1) }).strict();
   const executionFlowScheduled = z.object({ kind: z.literal("scheduled"), id: z.string().min(1) }).strict();
   const executionFlowGraphql = z.object({ kind: z.literal("graphql"), id: z.string().min(1) }).strict();
-  registerJsonTool(server, "execution_flow", "Discover bounded downstream calls from a symbol or framework route, or an exact GraphQL root operation or nested field mapping; unlike trace, this does not require a target endpoint. Exact scheduled and message consumer IDs select declared callable mappings with unverified runtime registration.", z.object({
+  register("execution_flow", "Discover bounded downstream calls from a symbol or framework route, or an exact GraphQL root operation or nested field mapping; unlike trace, this does not require a target endpoint. Exact scheduled and message consumer IDs select declared callable mappings with unverified runtime registration.", z.object({
     ...commonInput,
     entry: z.union([queryInput, executionFlowRoute, executionFlowGraphql, executionFlowScheduled, executionFlowMessage]).describe("A symbol query, exact framework route selector, GraphQL entity ID, scheduled entity ID, or message consumer entity ID. list_entries returns roots only; nested graphql_field IDs are available in framework intelligence."),
     maxDepth: z.number().int().min(0).max(32).describe("Bound call traversal depth.").optional(),
@@ -1037,7 +1065,7 @@ export function createMcpServer(): McpServer {
     return { ...result, evidenceState: context.evidenceState };
   }));
 
-  registerJsonTool(server, "inspect_retrieval", "Diagnose retrieval stages and ranking; use search_code for default matching-code retrieval.", z.object({
+  register("inspect_retrieval", "Diagnose retrieval stages and ranking; use search_code for default matching-code retrieval.", z.object({
     ...commonInput,
     query: queryInput,
     includeSemantic: z.boolean().describe("Request semantic-stage diagnostics; the embedding provider loads from repository configuration when available. With no embedding provider configured, semantic retrieval is not_configured.").optional().default(false),
@@ -1068,7 +1096,7 @@ export function createMcpServer(): McpServer {
     }
   });
 
-  registerJsonTool(server, "workspace_map", "Read repository membership, pinned generations and health from explicitly selected local indexes. No source scan, automatic discovery or cross-repository semantic links; source freshness is unknown. Per-repository snapshots are consistent; the workspace is not atomic across repositories.", z.object({
+  register("workspace_map", "Read repository membership, pinned generations and health from explicitly selected local indexes. No source scan, automatic discovery or cross-repository semantic links; source freshness is unknown. Per-repository snapshots are consistent; the workspace is not atomic across repositories.", z.object({
     repositories: z.array(z.string().min(1).max(WORKSPACE_BOUNDS.maxPathLength)).min(1).max(WORKSPACE_BOUNDS.maxRepositories).describe("Explicit repository roots; relative paths use the server working directory.").optional(),
     workspacePath: z.string().min(1).max(WORKSPACE_BOUNDS.maxPathLength).describe("Explicit workspace config v1; members resolve relative to the config directory.").optional(),
     limit: z.number().int().min(1).max(WORKSPACE_BOUNDS.maxDetailLimit).describe("One global returned detail budget; defaults to 100.").optional(),
@@ -1078,7 +1106,7 @@ export function createMcpServer(): McpServer {
     catch (error) { if (error instanceof WorkspaceMapError) throw new McpToolError(error.code, error.message); throw error; }
   });
 
-  registerJsonTool(server, "workspace_message_links", "Read statically compatible declared producer/consumer mappings across explicit workspace repositories. Cross-repository only; freshness, delivery, broker/cluster, transport and deployment connectivity are unverified. Compare target generation with a later execution_flow response.", z.object({
+  register("workspace_message_links", "Read statically compatible declared producer/consumer mappings across explicit workspace repositories. Cross-repository only; freshness, delivery, broker/cluster, transport and deployment connectivity are unverified. Compare target generation with a later execution_flow response.", z.object({
     repositories: z.array(z.string().min(1).max(WORKSPACE_BOUNDS.maxPathLength)).min(1).max(WORKSPACE_BOUNDS.maxRepositories).optional(),
     workspacePath: z.string().min(1).max(WORKSPACE_BOUNDS.maxPathLength).optional(),
     sourceRepositoryId: z.string().min(1).max(WORKSPACE_BOUNDS.maxPathLength).optional(),
@@ -1096,7 +1124,7 @@ export function createMcpServer(): McpServer {
     }
   });
 
-  registerJsonTool(server, "workspace_package_links", "Read exact declared npm package dependency candidates across explicit workspace repositories. Certified indexed root manifests only; no installation, semver satisfaction or runtime resolution proof.", z.object({
+  register("workspace_package_links", "Read exact declared npm package dependency candidates across explicit workspace repositories. Certified indexed root manifests only; no installation, semver satisfaction or runtime resolution proof.", z.object({
     repositories: z.array(z.string().min(1).max(WORKSPACE_BOUNDS.maxPathLength)).min(1).max(WORKSPACE_BOUNDS.maxRepositories).optional(),
     workspacePath: z.string().min(1).max(WORKSPACE_BOUNDS.maxPathLength).optional(),
     sourceRepositoryId: z.string().min(1).max(WORKSPACE_BOUNDS.maxPathLength).optional(),
@@ -1108,7 +1136,7 @@ export function createMcpServer(): McpServer {
     catch (error) { if (error instanceof WorkspaceMapError) throw new McpToolError(error.code, error.message); throw error; }
   });
 
-  registerJsonTool(server, "repository_map", "Summarize configured architecture areas or inferred graph communities, directed dependencies, framework entry facets, and incomplete evidence.", z.object({
+  register("repository_map", "Summarize configured architecture areas or inferred graph communities, directed dependencies, framework entry facets, and incomplete evidence.", z.object({
     ...commonInput,
     maxAreas: z.number().int().min(1).max(100).describe("Maximum areas to return; limit is an alias.").optional(),
     maxFilesPerArea: z.number().int().min(1).max(100).describe("Maximum file paths shown for each area.").optional(),
@@ -1124,7 +1152,7 @@ export function createMcpServer(): McpServer {
     return { ...projected, evidenceState: context.evidenceState };
   }));
 
-  registerJsonTool(server, "list_entries", "List framework entries. NestJS and Spring HTTP routes have callable bindings; Next web routes are file boundaries; GraphQL query/mutation/subscription roots are declared resolver mappings with unverified schema exposure. Nested fields are not external entries. Scheduled jobs are declared mappings; scheduler registration and runtime execution are unverified. Message consumers are statically declared inbound mappings; broker destinations, listener registration, group membership and delivery are unverified.", z.object({
+  register("list_entries", "List framework entries. NestJS and Spring HTTP routes have callable bindings; Next web routes are file boundaries; GraphQL query/mutation/subscription roots are declared resolver mappings with unverified schema exposure. Nested fields are not external entries. Scheduled jobs are declared mappings; scheduler registration and runtime execution are unverified. Message consumers are statically declared inbound mappings; broker destinations, listener registration, group membership and delivery are unverified.", z.object({
     ...commonInput,
     triggerKind: z.enum(["cron", "interval", "timeout", "fixed_rate", "fixed_delay"]).describe("Exact scheduled trigger kind.").optional(),
     protocolKind: z.enum(["unspecified", "kafka", "rabbit"]).describe("Exact declared consumer protocol; Nest transport is unspecified.").optional(),
@@ -1153,7 +1181,7 @@ export function createMcpServer(): McpServer {
     return { ...projected, evidenceState: context.evidenceState };
   }));
 
-  registerJsonTool(server, "message_links", "Inspect outbound messaging calls and declared consumers using static compatibility only; runtime dispatch, transport, broker and delivery are unverified. Producer calls are generation-scoped evidence, not execution entries. Use returned consumer IDs independently with execution_flow.", z.object({
+  register("message_links", "Inspect outbound messaging calls and declared consumers using static compatibility only; runtime dispatch, transport, broker and delivery are unverified. Producer calls are generation-scoped evidence, not execution entries. Use returned consumer IDs independently with execution_flow.", z.object({
     ...commonInput,
     producerSymbol: queryInput.describe("Exact callable identity/name; mutually exclusive with consumerId.").optional(),
     consumerId: queryInput.describe("Existing message_consumer entity ID; selects compatible incoming producer calls.").optional(),
@@ -1171,7 +1199,7 @@ export function createMcpServer(): McpServer {
     }
   });
 
-  registerJsonTool(server, "list_communities", "Discover graph communities and coupling metadata; use get_community to expand one known community.", z.object({
+  register("list_communities", "Discover graph communities and coupling metadata; use get_community to expand one known community.", z.object({
     ...commonInput,
   }).strict(), async (args) => withGraph(resolveRepo(args.repoPath as string | undefined), async (context) => {
     const result = detectCommunities(context.graph, {
@@ -1191,7 +1219,7 @@ export function createMcpServer(): McpServer {
     };
   }));
 
-  registerJsonTool(server, "get_community", "Expand one known graph community by stable identifier; use list_communities to discover identifiers.", z.object({
+  register("get_community", "Expand one known graph community by stable identifier; use list_communities to discover identifiers.", z.object({
     repoPath: repoInput,
     id: queryInput,
   }).strict(), async (args) => withGraph(resolveRepo(args.repoPath as string | undefined), async (context) => {
@@ -1201,14 +1229,14 @@ export function createMcpServer(): McpServer {
     return { community, mayBeIncomplete: result.mayBeIncomplete };
   }));
 
-  registerJsonTool(server, "important_symbols", "Rank structurally important symbols; use get_symbol to retrieve one known symbol.", z.object({
+  register("important_symbols", "Rank structurally important symbols; use get_symbol to retrieve one known symbol.", z.object({
     ...commonInput,
   }).strict(), async (args) => withGraph(resolveRepo(args.repoPath as string | undefined), async (context) => calculateImportance(context.graph, {
     limit: (args.limit as number | undefined) ?? DEFAULT_LIMIT,
     coverage: { mayBeIncomplete: context.mayBeIncomplete },
   })));
 
-  registerJsonTool(server, "architectural_bridges", "Find sparse links between graph communities; use list_communities to discover the groups.", z.object({
+  register("architectural_bridges", "Find sparse links between graph communities; use list_communities to discover the groups.", z.object({
     ...commonInput,
   }).strict(), async (args) => withGraph(resolveRepo(args.repoPath as string | undefined), async (context) => {
     const communities = detectCommunities(context.graph, { maxResults: MAX_COMMUNITIES, includeSingletons: true, coverage: { mayBeIncomplete: context.mayBeIncomplete } });
@@ -1218,7 +1246,7 @@ export function createMcpServer(): McpServer {
     });
   }));
 
-  registerJsonTool(server, "find_cycles", "Report bounded structural call, import, and inheritance cycles.", z.object({
+  register("find_cycles", "Report bounded structural call, import, and inheritance cycles.", z.object({
     ...commonInput,
   }).strict(), async (args) => withGraph(resolveRepo(args.repoPath as string | undefined), async (context) => detectStructuralCycles(context.graph, {
     maxResults: (args.limit as number | undefined) ?? DEFAULT_LIMIT,
@@ -1226,7 +1254,7 @@ export function createMcpServer(): McpServer {
   })));
 
   for (const [name, operation] of [["index_repository", indexRepository], ["sync_repository", syncRepository]] as const) {
-    registerJsonTool(server, name, `${name === "index_repository" ? "Build" : "Synchronize"} the local generated index state; this does not modify source files or Git data.`, z.object({
+    register(name, `${name === "index_repository" ? "Build" : "Synchronize"} the local generated index state; this does not modify source files or Git data.`, z.object({
       repoPath: repoInput,
       skipGit: z.boolean().describe("Skip read-only Git candidate discovery during indexing.").optional().default(false),
       includeSemantic: z.boolean().describe("Request semantic indexing; when omitted, semantic runs if an enabled provider is configured. With no embedding provider wired, semantic is not-configured only when no active semantic capability exists; an active semantic capability must fail closed while graph and lexical publication continue.").optional(),
@@ -1262,30 +1290,34 @@ export function createMcpServer(): McpServer {
     z.object({ type: z.literal("builtin-local"), model: z.string().min(1).optional(), revision: z.string().min(1).optional(), dimensions: z.number().int().positive().optional() }).strict(),
     z.object({ type: z.literal("openai-compatible"), baseUrl: z.string().min(1), model: z.string().min(1), apiKeyEnv: z.string().min(1).optional(), dimensions: z.number().int().positive().optional() }).strict(),
   ]);
-  registerJsonTool(server, "semantic_setup", "Configure and probe a semantic provider without indexing. API keys are read from the named process environment variable.", z.object({ repoPath: repoInput, provider: semanticProviderInput }).strict(), async (args) =>
+  register("semantic_setup", "Configure and probe a semantic provider without indexing. API keys are read from the named process environment variable.", z.object({ repoPath: repoInput, provider: semanticProviderInput }).strict(), async (args) =>
     setupSemanticProvider(resolveRepo(args.repoPath as string | undefined), args.provider));
-  registerJsonTool(server, "semantic_status", "Inspect semantic provider and index readiness without network requests or runtime loading.", z.object({ repoPath: repoInput }).strict(), async (args) =>
+  register("semantic_status", "Inspect semantic provider and index readiness without network requests or runtime loading.", z.object({ repoPath: repoInput }).strict(), async (args) =>
     getSemanticStatus(resolveRepo(args.repoPath as string | undefined)));
-  registerJsonTool(server, "semantic_test", "Actively probe the configured semantic provider without changing config or index state.", z.object({ repoPath: repoInput }).strict(), async (args) =>
+  register("semantic_test", "Actively probe the configured semantic provider without changing config or index state.", z.object({ repoPath: repoInput }).strict(), async (args) =>
     testSemanticProvider(resolveRepo(args.repoPath as string | undefined)));
-  registerJsonTool(server, "semantic_upgrade", "Provision and probe the latest built-in local model revision, or report that an OpenAI-compatible provider is externally managed.", z.object({ repoPath: repoInput }).strict(), async (args) =>
+  register("semantic_upgrade", "Provision and probe the latest built-in local model revision, or report that an OpenAI-compatible provider is externally managed.", z.object({ repoPath: repoInput }).strict(), async (args) =>
     upgradeSemanticProvider(resolveRepo(args.repoPath as string | undefined)));
-  registerJsonTool(server, "semantic_disable", "Disable semantic retrieval while retaining provider configuration and vectors.", z.object({ repoPath: repoInput }).strict(), async (args) =>
+  register("semantic_disable", "Disable semantic retrieval while retaining provider configuration and vectors.", z.object({ repoPath: repoInput }).strict(), async (args) =>
     disableSemanticProvider(resolveRepo(args.repoPath as string | undefined)));
-  registerJsonTool(server, "semantic_clean", "Remove only semantic vectors and metadata for this repository.", z.object({ repoPath: repoInput }).strict(), async (args) =>
+  register("semantic_clean", "Remove only semantic vectors and metadata for this repository.", z.object({ repoPath: repoInput }).strict(), async (args) =>
     cleanSemanticIndex(resolveRepo(args.repoPath as string | undefined)));
 
   return server;
 }
 
 export async function runMcpServer(): Promise<void> {
+  const surface = process.env.CODE_ATLAS_MCP_MODE ?? "compact";
+  if (surface !== "compact" && surface !== "advanced") {
+    throw new Error("CODE_ATLAS_MCP_MODE must be compact or advanced.");
+  }
   if (isInteractiveMcpSession()) {
     process.stderr.write(`${MCP_INTERACTIVE_NOTICE}\n`);
     await waitForInteractiveStop();
     return;
   }
 
-  const server = createMcpServer();
+  const server = createMcpServer(surface);
   const transport = new StdioServerTransport();
   transport.onerror = (error) => {
     process.stderr.write(`CodeAtlas MCP transport error: ${error.message}\n`);
