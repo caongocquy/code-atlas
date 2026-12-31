@@ -138,5 +138,23 @@ test("workflow contract: trusted master producer, restore-only consumers, origin
  assert.match(producer,/onnx-native-v1-/);assert.match(producer,/steps\.recipe\.outputs\.key/);
  assert.match(consumer,/actions: read/);assert.match(consumer,/restore-trusted/);assert.doesNotMatch(consumer,/actions\/cache\/(?:restore|save)/);
  for(const text of ["Build full ONNX Runtime 1.30.0 macOS x64 payload","steps.onnx-cache.outputs.cache-hit != 'true'","Run full candidate suite and compare failure assertions","Install external SCIP compiler for enrichment smoke only","Recheck extracted artifact runtime","Enforce full-suite regression gate"])assert.ok(consumer.includes(text),text);
- assert.match(release,/key: onnx-1\.30\.0-f2c39fe2f838cf35ce7da92824f5a5e3ee6e88a7-macos15-x64-coreml-webgpu-cmake3\.31\.8-minos13\.5-v2/);assert.doesNotMatch(release,/onnx-native-cache/);
+ assert.match(release,/key: onnx-1\.30\.0-f2c39fe2f838cf35ce7da92824f5a5e3ee6e88a7-macos15-x64-coreml-webgpu-cmake3\.31\.8-minos13\.5-v2/);assert.match(release,/node scripts\/onnx-native-cache\.mjs restore-trusted/);
+});
+
+
+test("release uses only exact trusted Intel payloads, keeping the pinned build fallback",()=>{
+ const release=fs.readFileSync(new URL("../.github/workflows/release-artifacts.yml",import.meta.url),"utf8");
+ assert.match(release,/actions: read/);
+ assert.match(release,/id: trusted-onnx[\s\S]*?GITHUB_TOKEN: \$\{\{ github\.token \}\}[\s\S]*?restore-trusted/);
+ assert.match(release,/if \[\[ -f scripts\/onnx-native-cache\.mjs \]\]/);
+ assert.match(release,/echo "cache-hit=false" >> "\$GITHUB_OUTPUT"/);
+ for(const step of ["Restore validated ONNX macOS x64 payload","Check out exact ONNX Runtime source and submodules","Build full ONNX Runtime 1.30.0 macOS x64 payload","Save validated ONNX payload before artifact installation"]){
+  const body=release.slice(release.indexOf("- name: "+step),release.indexOf("\n      - name:",release.indexOf("- name: "+step)+10));
+  assert.ok(body.includes("steps.trusted-onnx.outputs.cache-hit != 'true'"),step);
+  if(!step.startsWith("Restore"))assert.ok(body.includes("steps.onnx-cache.outputs.cache-hit != 'true'"),step);
+ }
+ assert.match(release,/python-version: '3\.12\.10'/);
+ assert.match(release,/checkout-onnx-source\.sh \.onnx-source f2c39fe2f838cf35ce7da92824f5a5e3ee6e88a7 1\.30\.0/);
+ assert.match(release,/node scripts\/smoke-release-bundle\.mjs/);
+ assert.doesNotMatch(release,/restore-keys:/);
 });

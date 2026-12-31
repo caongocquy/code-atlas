@@ -20,6 +20,7 @@ All notable changes to CodeAtlas are documented here.
 - Keep interactive indexing progress animated during synchronous work, with a responsive compact CLI wordmark and refreshed terminal-output renders in the README.
 - Detect Antigravity Desktop from an existing valid AGY MCP configuration and accurately label connected integrations.
 - Sequence GitHub Release creation after successful npm publication and verify the exact registry version and Git commit. Route verified release-tag diffs against their first parent instead of unrelated historical changes.
+- Reuse verified trusted-master Intel ONNX artifacts only when the complete pinned recipe and payload match; retain the release-only cache and full source build on a miss.
 
 ## [1.10.1] - 2026-12-31
 
