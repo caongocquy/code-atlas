@@ -147,8 +147,7 @@ test("native handshake binds configured q8 and rejects an fp32 worker",async()=>
  assert.equal(wrong.pid,undefined);
 });
 
-test("Windows native runner configuration rejects drive-relative or root-relative paths",()=>{
- if(process.platform!=="win32")return;
+test("Windows native runner configuration rejects drive-relative or root-relative paths",{skip:process.platform!=="win32"},()=>{
  const config={type:"builtin-local",model,revision,dimensions:384,backend:"rust-ort"} as const;
  for(const runnerPath of [String.raw`C:relative.exe`,String.raw`\runner.exe`,String.raw`\\server\share\runner.exe`]){
    assert.throws(()=>parseSemanticProviderConfig({...config,runnerPath}),/runnerPath/i);

@@ -19,18 +19,30 @@ const Q8_ASSETS = {
   "onnx/model_quantized.onnx": "afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1",
 } as const;
 
+class MissingQ8AssetsError extends SemanticProviderError {}
+
 async function verifyQ8Assets(directory: string): Promise<void> {
+  let missing = false;
   try {
     for (const [relative, expected] of Object.entries(Q8_ASSETS)) {
       const file = path.join(directory, relative);
-      if (!(await fs.lstat(file)).isFile()) throw new Error("not a regular file");
+      try {
+        if (!(await fs.lstat(file)).isFile()) throw new Error("not a regular file");
+      } catch (cause) {
+        if ((cause as NodeJS.ErrnoException).code === "ENOENT") {
+          missing = true;
+          continue;
+        }
+        throw cause;
+      }
       const hash = createHash("sha256");
       for await (const bytes of createReadStream(file)) hash.update(bytes);
       if (hash.digest("hex") !== expected) throw new Error("hash mismatch");
     }
   } catch (cause) {
-    throw new SemanticProviderError("SEMANTIC_RUNTIME_FAILED", "Pinned q8 model assets missing or invalid; run semantic setup --provider builtin-local --precision q8.", { cause });
+    throw new SemanticProviderError("SEMANTIC_RUNTIME_FAILED", "Pinned q8 model asset is invalid; restore the pinned cache asset before setup.", { cause });
   }
+  if (missing) throw new MissingQ8AssetsError("SEMANTIC_RUNTIME_FAILED", "Pinned q8 model assets are missing; run semantic setup --provider builtin-local --precision q8.");
 }
 
 type PipelineOutput = { tolist(): unknown };
@@ -174,7 +186,7 @@ export function createTransformersLocalEmbeddingProvider(
       try { await ensureQ8(); localOnly = true; }
       catch (error) {
         checkedQ8 = undefined;
-        if (!allowRemoteModels) throw error;
+        if (!allowRemoteModels || !(error instanceof MissingQ8AssetsError)) throw error;
       }
     }
     const pipeline = await load(model, {
