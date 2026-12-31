@@ -1,6 +1,7 @@
 import { AgentIntegrationService } from "../../core/integration/agent-integration.service.js";
 import { IntegrationRegistry } from "../../core/integration/integration-registry.js";
 import type { ResolveDurableMcpLaunch } from "../../core/integration/integration.types.js";
+import { AgyIntegration } from "./agy.adapter.js";
 import { ClaudeIntegration } from "./claude.adapter.js";
 import { ClineIntegration } from "./cline.adapter.js";
 import { CodexIntegration } from "./codex.adapter.js";
@@ -37,5 +38,6 @@ export function createIntegrationRegistry(
     new ClineIntegration(environment),
     new WindsurfIntegration(environment),
     new ZooIntegration(environment),
+    new AgyIntegration(environment),
   ]);
 }

@@ -1,4 +1,4 @@
-export type IntegrationId = "codex" | "opencode" | "claude" | "gemini" | "cursor" | "cline" | "windsurf" | "zoo";
+export type IntegrationId = "codex" | "opencode" | "claude" | "gemini" | "cursor" | "cline" | "windsurf" | "zoo" | "agy";
 
 /** @deprecated Use IntegrationId. */
 export type AgentId = IntegrationId;

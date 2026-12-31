@@ -64,7 +64,7 @@ test("generic config export is discoverable but is not a registered integration"
       createIntegrationRegistry({ platform: "linux", cwd, home: cwd, env: { PATH: "/usr/bin:/bin" } })
         .list()
         .map(({ descriptor }) => descriptor.id),
-      ["codex", "opencode", "claude", "gemini", "cursor", "cline", "windsurf", "zoo"],
+      ["codex", "opencode", "claude", "gemini", "cursor", "cline", "windsurf", "zoo", "agy"],
     );
   } finally {
     await rm(cwd, { recursive: true, force: true });

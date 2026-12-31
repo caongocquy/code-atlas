@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import fs, { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -15,6 +15,7 @@ import { SqliteVectorStore } from "../src/storage/atlas/sqlite-vector.store.js";
 import { createSemanticEmbeddingProvider } from "../src/infrastructure/semantic/provider-factory.js";
 import { getSemanticStatus } from "../src/infrastructure/semantic/semantic-lifecycle.service.js";
 import { writeRepositoryConfig } from "../src/infrastructure/semantic/semantic-config.store.js";
+import { VECTOR_INDEX_VERSION } from "../src/config/constants.js";
 
 const providerConfig = { type: "openai-compatible" as const, baseUrl: "http://127.0.0.1:9999/v1", model: "test", dimensions: 2 };
 
@@ -55,6 +56,55 @@ test("persisted semantic configuration controls status even without an Atlas dat
   }
 });
 
+test("semantic status does not scan a repository without an Atlas database", async (t) => {
+  const root = await repository();
+  const scan = t.mock.method(fs, "readdir", async () => {
+    throw new Error("Semantic status must not scan an unindexed repository.");
+  });
+  try {
+    const missingIndex = { state: "missing", version: VECTOR_INDEX_VERSION, files: 0, vectors: 0 };
+    assert.deepEqual(await getSemanticStatus(root), { configured: false, enabled: false, index: missingIndex });
+    for (const enabled of [false, true]) {
+      await writeRepositoryConfig(root, { version: 1, semantic: { enabled, provider: providerConfig } });
+      const configPath = path.join(root, "codeatlas.config.json");
+      const configBefore = await fs.readFile(configPath, "utf8");
+      assert.deepEqual(await getSemanticStatus(root), {
+        configured: true, enabled, provider: providerConfig, index: missingIndex,
+      });
+      assert.equal(await fs.readFile(configPath, "utf8"), configBefore);
+    }
+    assert.equal(scan.mock.callCount(), 0);
+    await assert.rejects(fs.access(path.join(root, ".codeatlas")), { code: "ENOENT" });
+  } finally {
+    scan.mock.restore();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("repository status hides only the unconfigured reranker in human output", async () => {
+  const root = await repository();
+  try {
+    const unconfigured = await getRepositoryStatusReadOnly(root);
+    assert.doesNotMatch(formatRepositoryStatus(unconfigured), /Reranker/);
+    assert.equal(unconfigured.capabilities.reranker.state, "not_configured");
+
+    for (const available of [true, false]) {
+      const configured = await getRepositoryStatusReadOnly(root, {
+        rerankerProvider: {
+          id: "test-reranker",
+          version: "1",
+          isAvailable: async () => available,
+          rerank: async (_query, candidates, limit) => candidates.slice(0, limit).map((candidate) => ({ ...candidate, rerankScore: 1 })),
+        },
+      });
+      assert.equal(configured.capabilities.reranker.state, available ? "ready" : "unavailable");
+      assert.match(formatRepositoryStatus(configured), /Reranker/);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("configured semantic status is ready with a compatible index and unavailable without provider credentials", async () => {
   const root = await repository();
   const vectorStore = new SqliteVectorStore(path.join(root, ".codeatlas", "atlas.db"));
@@ -80,6 +130,10 @@ test("configured semantic status is ready with a compatible index and unavailabl
     assert.equal(ready.capabilities.semantic.configured, true);
     assert.equal(ready.capabilities.semantic.enabled, true);
     assert.equal((await getSemanticStatus(root)).index.state, "ready");
+
+    await writeFile(path.join(root, "source.ts"), "export const answer = 43;\n");
+    assert.equal((await getSemanticStatus(root)).index.state, "stale");
+    await writeFile(path.join(root, "source.ts"), "export const answer = 42;\n");
 
     await writeRepositoryConfig(root, { version: 1, semantic: { enabled: true, provider: { ...providerConfig, apiKeyEnv: "CODE_ATLAS_STATUS_TEST_MISSING_KEY" } } });
     const unavailable = await getRepositoryStatusReadOnly(root);

@@ -115,10 +115,13 @@ export async function getSemanticStatus(repoPath: string) {
   const semantic = config.semantic;
   const databasePath = path.join(root, ".codeatlas", "atlas.db");
   let databaseExists = true;
+  let databaseMissing = false;
   try {
     await fs.access(databasePath);
-  } catch {
+  } catch (error) {
     databaseExists = false;
+    const code = (error as NodeJS.ErrnoException).code;
+    databaseMissing = code === "ENOENT" || code === "ENOTDIR";
   }
 
   let providers: ReturnType<typeof createDefaultProviders> | undefined;
@@ -133,7 +136,8 @@ export async function getSemanticStatus(repoPath: string) {
         providerError = error;
       }
     }
-    repositoryStatus = await getRepositoryStatusReadOnly(root, providers);
+    // No persisted semantic index exists to inspect when the database is missing.
+    if (!databaseMissing) repositoryStatus = await getRepositoryStatusReadOnly(root, providers);
   } catch (error) {
     providerError ??= error;
   } finally {
