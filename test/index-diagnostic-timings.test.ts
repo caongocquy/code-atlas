@@ -48,3 +48,27 @@ test("index phase timings are opt-in and report the bounded pipeline phases", as
     await rm(repoPath, { recursive: true, force: true });
   }
 });
+
+test("indexing rejects unknown options and extra paths before touching the repository", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { existsSync } = await import("node:fs");
+  const { createRequire } = await import("node:module");
+  const { pathToFileURL } = await import("node:url");
+  const root = await mkdtemp(path.join(tmpdir(), "atlas-index-args-"));
+  const loader = pathToFileURL(createRequire(import.meta.url).resolve("tsx/esm")).href;
+  const run = (...args: string[]) => spawnSync(process.execPath, ["--import", loader, path.resolve("src/cli.ts"), ...args], { cwd: root, encoding: "utf8", timeout: 15_000 });
+  try {
+    await writeFile(path.join(root, "a.ts"), "export function a() { return 1; }\n");
+    for (const args of [["index", "--diagnostic-timing"], ["sync", "--unrecognized"], ["reindex", ".", "."]]) {
+      const result = run(...args, "--json");
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assert.match(JSON.parse(result.stdout).error, /Unknown option|one repository path/);
+      if (args.includes("--diagnostic-timing")) assert.match(JSON.parse(result.stdout).error, /--diagnostic-timings\b/);
+      assert.equal(existsSync(path.join(root, ".codeatlas")), false);
+    }
+    const valid = run("index", ".", "--json", "--diagnostic-timings");
+    assert.equal(valid.status, 0, valid.stdout + valid.stderr);
+    assert.equal(JSON.parse(valid.stdout).kind, "published");
+    assert.match(valid.stderr, /CODEATLAS_PHASE_TIMINGS_MS=/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
