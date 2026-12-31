@@ -183,22 +183,28 @@ export async function detectFilesystemChanges(
 
   const hashes = async (reporter: { setProgress(current: number, total: number): void }) => {
     reporter.setProgress(0, files.length);
-    for (let index = 0; index < files.length; index += 1) {
+    const maxConcurrentSourceHashes = 8;
+    for (let start = 0; start < files.length; start += maxConcurrentSourceHashes) {
       throwIfIndexCancelled(options.signal);
-      const file = files[index];
-      const relativeFile = relativeFiles[index];
+      // Drain every started read before failing or cancelling; apply results in
+      // original file order so hash map order and the first source error stay stable.
+      const batch = await Promise.allSettled(files.slice(start, start + maxConcurrentSourceHashes).map(async (file, offset) => {
+        const index = start + offset;
+        const relativeFile = relativeFiles[index];
+        if (!file || !relativeFile) return undefined;
+        const shouldHash = shouldHashAll || candidateHint?.has(relativeFile) === true;
+        const hash = shouldHash ? createFileHash(await fs.readFile(file, "utf8")) : undefined;
+        return { index, relativeFile, hash };
+      }));
 
-      if (!file || !relativeFile) {
-        continue;
+      for (const result of batch) {
+        throwIfIndexCancelled(options.signal);
+        if (result.status === "rejected") throw result.reason;
+        if (!result.value) continue;
+        const { index, relativeFile, hash } = result.value;
+        if (hash !== undefined) fileHashes.set(relativeFile, hash);
+        reporter.setProgress(index + 1, files.length);
       }
-
-      const shouldHash = shouldHashAll || candidateHint?.has(relativeFile) === true;
-
-      if (shouldHash) {
-        fileHashes.set(relativeFile, createFileHash(await fs.readFile(file, "utf8")));
-      }
-
-      reporter.setProgress(index + 1, files.length);
     }
   };
 
