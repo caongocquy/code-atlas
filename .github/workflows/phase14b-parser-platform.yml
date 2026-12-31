@@ -89,7 +89,7 @@ jobs:
           # Receipt-only changes use cross-platform contract tests above.
           # Keep all other CA-01 changes on the protected native qualification path.
           # Keep a single qualification matcher and verify test-only routing.
-          ca01_pattern='^(src/adapters/mcp/|src/core/graph/|test/phase0-incremental\.test\.ts$|test/ca01-|test/fixtures/ca01-parser-aware-v1\.json$|test/fixtures/ca01-core-tsx-v1\.json$|eval/mcp/|scripts/(ca01-|run-ca01-|compare-ca01-)|docs/ca01-|\.github/workflows/(tree-sitter-installation\.yml|ca01-parser-aware-qualification\.yml|ca01-core-tsx-qualification\.yml)$)'
+          ca01_pattern='^(src/adapters/mcp/|src/core/graph/|test/phase0-incremental\.test\.ts$|test/ca01-|test/fixtures/ca01-parser-aware-v1\.json$|test/fixtures/ca01-core-tsx-v1\.json$|test/fixtures/ca01-v111-v1\.json$|eval/mcp/|scripts/(ca01-|run-ca01-|compare-ca01-)|docs/ca01-|\.github/workflows/(tree-sitter-installation\.yml|ca01-parser-aware-qualification\.yml|ca01-core-tsx-qualification\.yml|ca01-v111-qualification\.yml)$)'
           if ! printf '%s\n' 'test/phase0-incremental.test.ts' | grep -Eq "$ca01_pattern"; then
             echo 'CA-01 routing regression: incremental test-only change must qualify' >&2
             exit 1
@@ -105,7 +105,10 @@ jobs:
             if [[ "$route" == historical ]]; then
               route=$(node scripts/ca01-parser-aware-qualification.mjs route "$EVENT_NAME" "$EVENT_BASE" "$EVENT_REF") || exit 1
             fi
-            case "$route" in historical|parser-aware|core-tsx) ;; *) exit 1;; esac
+            if [[ "$route" == historical ]]; then
+              route=$(node scripts/ca01-v111-qualification.mjs route "$EVENT_NAME" "$EVENT_BASE" "$EVENT_REF") || exit 1
+            fi
+            case "$route" in historical|parser-aware|core-tsx|v111) ;; *) exit 1;; esac
             echo "route=$route" >> "$GITHUB_OUTPUT"
           else
             echo 'changed=false' >> "$GITHUB_OUTPUT"
@@ -135,3 +138,11 @@ jobs:
       contents: read
       actions: read
     uses: ./.github/workflows/ca01-core-tsx-qualification.yml
+
+  ca01-v111:
+    needs: ca01-paths
+    if: needs.ca01-paths.outputs.changed == 'true' && needs.ca01-paths.outputs.route == 'v111'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/ca01-v111-qualification.yml
