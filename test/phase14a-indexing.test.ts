@@ -668,3 +668,68 @@ test("import-type parser identity marks TS and TSX stale, refreshes only their d
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("semantic indexing reports bounded chunk progress before and between embedding batches", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "atlas-semantic-progress-"));
+  const fixtures = semanticFixtures();
+  const messages: string[] = [];
+  const observed: string[][] = [];
+  const reporter = { update(message: string) { messages.push(message); }, setProgress() {} };
+  const progress = {
+    update: reporter.update,
+    async run<T>(_title: string, work: (r: typeof reporter) => T | Promise<T>) { return work(reporter); },
+    async runAll(tasks: readonly { work: (r: typeof reporter) => void | Promise<void> }[]) {
+      for (const task of tasks) await task.work(reporter);
+    },
+  };
+  const embed = fixtures.embeddingProvider.embedBatch;
+  fixtures.embeddingProvider.embedBatch = async (texts) => {
+    observed.push([...messages]);
+    return embed(texts);
+  };
+  try {
+    await writeFile(path.join(root, "source.ts"), Array.from({ length: 70 }, (_, i) =>
+      `export function symbol${i}() { return ${i}; }`).join("\n"));
+    const result = await indexRepository(root, { skipGit: true, includeSemantic: true, semanticProviders: fixtures, progress });
+    assert.equal(result.kind, "published");
+    const count = result.semantic?.embeddedSymbols ?? 0;
+    assert.ok(count > 64);
+    assert.ok(observed[0]?.includes(`Embedding semantic chunks 0/${count}`));
+    assert.ok(observed[1]?.includes(`Embedding semantic chunks 32/${count}`));
+    assert.ok(observed[2]?.includes(`Embedding semantic chunks 64/${count}`));
+    assert.ok(messages.includes(`Embedding semantic chunks ${count}/${count}`));
+    assert.ok(messages.some((message) => message.startsWith("Staging semantic vectors ")));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("semantic batching groups local lengths without changing vector-to-chunk association", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "atlas-semantic-batch-length-"));
+  const fixtures = semanticFixtures();
+  const provider = Object.assign(fixtures.embeddingProvider, { preferLengthGroupedBatches: true });
+  const input: string[] = [];
+  const staged: VectorPoint[] = [];
+  provider.embedBatch = async (texts) => {
+    input.push(...texts);
+    return texts.map((text) => [text.length, 1]);
+  };
+  const upsert = fixtures.vectorStore.upsert;
+  fixtures.vectorStore.upsert = async (points) => { staged.push(...points); return upsert(points); };
+  try {
+    await writeFile(path.join(root, "mixed.ts"), Array.from({ length: 70 }, (_, i) =>
+      `export function symbol${i}() { return "${"x".repeat((i % 8 + 1) * 24)}"; }`).join("\n"));
+    const result = await indexRepository(root, { skipGit: true, includeSemantic: true, semanticProviders: fixtures });
+    assert.equal(result.kind, "published");
+    assert.ok(input.length > 64);
+    assert.deepEqual(input.map((text) => text.length), input.map((text) => text.length).sort((a, b) => a - b));
+    assert.equal(staged.length, input.length);
+    for (const point of staged) {
+      const { file, language, symbolType, symbolName, content } = point.payload;
+      const embedding = [`File: ${file}`, `Language: ${language}`, `Type: ${symbolType}`, `Symbol: ${symbolName}`, "", content].join("\n");
+      assert.deepEqual(point.vector, [embedding.length, 1]);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

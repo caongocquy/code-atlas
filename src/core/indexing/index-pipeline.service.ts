@@ -1041,7 +1041,7 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
                 }
               }
             }
-            semanticCandidate = await prepareSemanticCandidateFromFacts(repoId, generation.id, dirtyUnits, providers.embeddingProvider, providers.vectorStore, reusableVectors, options.signal);
+            semanticCandidate = await prepareSemanticCandidateFromFacts(repoId, generation.id, dirtyUnits, providers.embeddingProvider, providers.vectorStore, reusableVectors, options.signal, options.progress);
             const semanticCopy = store.copyActiveSemanticVectorsToCandidate(generation.id, semanticReusePaths);
             recordIndexWork(counters, "semanticVectorsCopied", semanticCopy.vectorsCopied);
             recordIndexWork(counters, "storageTransactions", semanticCopy.transactions);

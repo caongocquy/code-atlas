@@ -158,6 +158,7 @@ export function createTransformersLocalEmbeddingProvider(
 
   return {
     id: "transformers-local",
+    preferLengthGroupedBatches: true,
     get model() { return model; },
     get revision() { return resolvedRevision ?? requestedRevision; },
     get version() { return `${model}@${resolvedRevision ?? requestedRevision}`; },

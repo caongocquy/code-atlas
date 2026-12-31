@@ -60,6 +60,7 @@ export async function prepareSemanticCandidateFromFacts(
   vectorStore: VectorStore,
   reusableVectors: ReadonlyMap<string, readonly number[]> = new Map(),
   signal?: AbortSignal,
+  progress?: ProgressRunner,
 ): Promise<SemanticCandidate> {
   throwIfIndexCancelled(signal);
   const providerIdentity = embeddingProviderIdentity(embeddingProvider);
@@ -69,8 +70,11 @@ export async function prepareSemanticCandidateFromFacts(
     text: buildEmbeddingText(unit.relativePath, chunk),
   })));
   const dirtyChunks = chunks.filter(({ text }) => !reusableVectors.has(text));
+  if (embeddingProvider.preferLengthGroupedBatches) dirtyChunks.sort((a, b) => a.text.length - b.text.length);
   const batches = chunkArray(dirtyChunks, EMBEDDING_BATCH_SIZE);
   const vectorsByText = new Map(reusableVectors);
+  let embedded = 0;
+  progress?.update?.(`Embedding semantic chunks 0/${dirtyChunks.length}`, true);
   for (const batch of batches) {
     throwIfIndexCancelled(signal);
     const vectors = await embeddingProvider.embedBatch(batch.map(({ text }) => text));
@@ -81,6 +85,8 @@ export async function prepareSemanticCandidateFromFacts(
       if (!item || !vector) throw new Error(`Missing embedding result at batch index ${index}`);
       vectorsByText.set(item.text, vector);
     }
+    embedded += batch.length;
+    progress?.update?.(`Embedding semantic chunks ${embedded}/${dirtyChunks.length}`, embedded === dirtyChunks.length);
   }
   const points: VectorPoint[] = chunks.map((item) => {
     const vector = vectorsByText.get(item.text);
@@ -98,7 +104,15 @@ export async function prepareSemanticCandidateFromFacts(
       },
     };
   });
-  for (const batch of chunkArray(points, UPSERT_BATCH_SIZE)) await vectorStore.upsert(batch);
+  let staged = 0;
+  progress?.update?.(`Staging semantic vectors 0/${points.length}`, true);
+  for (const batch of chunkArray(points, UPSERT_BATCH_SIZE)) {
+    throwIfIndexCancelled(signal);
+    await vectorStore.upsert(batch);
+    throwIfIndexCancelled(signal);
+    staged += batch.length;
+    progress?.update?.(`Staging semantic vectors ${staged}/${points.length}`, staged === points.length);
+  }
   return {
     files: units.length, points, chunks: chunks.length, embeddedSymbols: dirtyChunks.length,
     embeddingBatches: batches.length, providerIdentity,
