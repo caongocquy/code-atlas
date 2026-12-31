@@ -60,6 +60,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.23.3'
+      - run: node --test test/phase14b-branch-base.test.mjs
       - id: paths
         shell: bash
         env:
@@ -69,7 +70,14 @@ jobs:
         run: |
           base="$EVENT_BASE"
           if [[ -z "$base" || "$base" =~ ^0+$ ]]; then
-            base=d2570bd789095d82442ff332beb36a5ddd998194
+            if [[ "$EVENT_NAME" == push && "$EVENT_REF" == refs/heads/* && "$EVENT_REF" != refs/heads/master ]]; then
+              # A branch-creation push has a zero before SHA. Only compare work
+              # introduced on that branch, failing closed without a trusted base.
+              base=$(git merge-base refs/remotes/origin/master HEAD) || exit 1
+              git merge-base --is-ancestor "$base" HEAD || exit 1
+            else
+              base=d2570bd789095d82442ff332beb36a5ddd998194
+            fi
           fi
           git diff --name-only "$base" HEAD > "$RUNNER_TEMP/ca01-paths.txt"
           # Receipt-only changes use cross-platform contract tests above.
