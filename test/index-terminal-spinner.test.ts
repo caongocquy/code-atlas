@@ -39,7 +39,7 @@ test("index terminal spinner keeps moving during synchronous framework and stora
   assert.doesNotMatch(plain, /%/);
 });
 
-test("Windows ConPTY renders Unicode spinner frames during synchronous work", { skip: process.platform !== "win32" }, async () => {
+test("Native terminal renders Unicode spinner frames during synchronous work", async () => {
   const renderer = pathToFileURL(path.resolve("dist/adapters/cli/cli-progress-reporter.js")).href;
   const script = `
     import { runProgressTask } from ${JSON.stringify(renderer)};
@@ -49,10 +49,14 @@ test("Windows ConPTY renders Unicode spinner frames during synchronous work", { 
       while (performance.now() < until) {}
     }, "default", true);
   `;
-  const { stdout } = await promisify(execFile)("python", [
-    path.resolve("test/helpers/windows-console-child.py"), "terminal",
-    process.execPath, "--input-type=module", "-e", script,
-  ], { env: { ...process.env, CI: "false", NO_COLOR: "1" }, timeout: 20_000 });
+  const child = [process.execPath, "--input-type=module", "-e", script];
+  const windows = process.platform === "win32";
+  const args = windows
+    ? [path.resolve("test/helpers/windows-console-child.py"), "terminal", ...child]
+    : ["-c", "import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))", ...child];
+  const { stdout } = await promisify(execFile)(windows ? "python" : "python3", args, {
+    env: { ...process.env, CI: "false", NO_COLOR: "1", COLUMNS: "100" }, timeout: 20_000,
+  });
   assert.match(stdout, /Analyzing framework relationships/);
   assert.match(stdout, /1s elapsed/);
   assert.match(stdout, /Index complete/);

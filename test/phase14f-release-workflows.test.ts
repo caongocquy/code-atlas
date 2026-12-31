@@ -311,7 +311,7 @@ test("release registry gate rejects same version from the wrong Git commit and r
     ["commit_mismatch", {version:"1.10.1",gitHead:"b".repeat(40)}, false],
     ["denied", {}, false],
   ] as const) {
-    const temp = mkdtempSync(path.join(tmpdir(), "atlas-release-registry-"));
+    const temp = mkdtempSync(path.join(tmpdir(), "atlas-release-registry-' quoted-"));
     try {
       const result = spawnSync("bash", ["-c", stub + "\n" + script], {
         cwd: root, encoding: "utf8", timeout: 10_000,

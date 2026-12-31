@@ -64,12 +64,12 @@ jobs:
             query_status=$?
             set -e
             if [[ "$query_status" -eq 0 ]]; then
-              published_version="$(node -p "JSON.parse(require('fs').readFileSync('$query_file', 'utf8')).version")"
+              published_version="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version' "$query_file")"
               [[ "$published_version" == "$VERSION" ]] || {
                 echo "Registry returned unexpected version: $published_version" >&2
                 exit 1
               }
-              published_commit="$(node -p "JSON.parse(require('fs').readFileSync('$query_file', 'utf8')).gitHead")"
+              published_commit="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).gitHead' "$query_file")"
               [[ "$published_commit" == "$expected_commit" ]] || {
                 echo "Registry returned unexpected Git commit: $published_commit" >&2
                 exit 1

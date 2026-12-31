@@ -147,14 +147,14 @@ test("native handshake binds configured q8 and rejects an fp32 worker",async()=>
  assert.equal(wrong.pid,undefined);
 });
 
-test("Windows native runner configuration rejects drive-relative or root-relative paths",{skip:process.platform!=="win32"},()=>{
+test("Native runner configuration rejects drive-relative or root-relative Windows paths",()=>{
  const config={type:"builtin-local",model,revision,dimensions:384,backend:"rust-ort"} as const;
  for(const runnerPath of [String.raw`C:relative.exe`,String.raw`\runner.exe`,String.raw`\\server\share\runner.exe`]){
    assert.throws(()=>parseSemanticProviderConfig({...config,runnerPath}),/runnerPath/i);
  }
 });
 
-test("Linux x64 native worker binds the pinned CPU runtime identity and requires explicit trust", { skip: process.platform !== "linux" || process.arch !== "x64" }, async () => {
+test("Native worker binds the platform runtime identity and requires explicit trust", async () => {
  const key = "CODEATLAS_NATIVE_EMBEDDING_RUNNER";
  const hashKey = "CODEATLAS_NATIVE_EMBEDDING_RUNNER_SHA256";
  const previous = process.env[key];
@@ -163,8 +163,14 @@ test("Linux x64 native worker binds the pinned CPU runtime identity and requires
  delete process.env[hashKey];
  try {
   const provider = createSemanticEmbeddingProvider({type:"builtin-local",model,revision,dimensions:384,backend:"rust-ort",precision:"q8"});
-  assert.match(provider.version, /runtime-linux-x64-ffb75a925ba05e47b235bb66e3e3911714a80b328a9c9425539feb204aa32a23/);
-  await assert.rejects(provider.isAvailable(),/explicit absolute/);
+  const platform = `${process.platform}-${process.arch}`;
+  const runtimeHashes: Record<string, string> = {
+   "linux-x64": "ffb75a925ba05e47b235bb66e3e3911714a80b328a9c9425539feb204aa32a23",
+   "darwin-arm64": "685d2be5dba1309c89d3a5324b7fd06a5c42f1a61bfea32d14c4cc28d072121d",
+   "win32-x64": "508c362f5673483dd3a086379c392795b2e42d10d5e6f3f90ebd7ac21c97af67-234e8898778cdec88d3cb0539508273494082812c968699f3de665a018971625-593d42df78c7f9cbd97c1374af107cfe20985759f98b77afc1448fe41ee3cc76-cf9a3981263f8ec30c9905d136eeaf4b4573209c602198671b958ec86905dea8",
+  };
+  assert.ok(provider.version.includes(`:runtime-${platform}-${runtimeHashes[platform] ?? "unsupported"}:runner-missing`));
+  await assert.rejects(provider.isAvailable(), runtimeHashes[platform] ? /explicit absolute/ : /only developer/);
   await provider.close?.();
  } finally {
   if (previous === undefined) delete process.env[key]; else process.env[key] = previous;
