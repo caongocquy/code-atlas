@@ -72,7 +72,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 73ad5f739bd1f4ce91074f840ffe410926b25c24
+          ref: 9b21ce41edbfb0da601ceb9124d47c9da5704ced
           path: candidate
           persist-credentials: false
       - uses: actions/setup-node@v4

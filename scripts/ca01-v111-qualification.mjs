@@ -49,7 +49,7 @@ function route(event,base,ref) {
   return selectRoute({event,base,ref,head,master,headParent:parents.length===1?parents[0]:null,controlChanges,candidateAncestor:ancestor(policy.candidate),baseAncestor:ancestor(policy.baseline),eventBaseAncestor:ancestor(base)});
 }
 
-export function qualifyReports(baseline,candidate,locations,platform,contract = policy) {
+export function qualifyReports(baseline,candidate,locations,contract = policy) {
   const raw = compareReports(baseline,candidate,locations);
   assert.ok(raw.strictGreen.baseline && raw.strictGreen.candidate,'Both suites must be strict green');
   const audit = auditTestIdentityDrift(baseline,candidate);
@@ -64,24 +64,21 @@ export function qualifyReports(baseline,candidate,locations,platform,contract = 
   }
   assert.equal(audit.ambiguous.length,0,'Ambiguous identity');
   assert.equal(audit.outcomeChanges.length,0,'Existing test disposition changed');
-  const expectedSkips = [];
-  for (const entry of contract.addedPlatformTests) {
-    assert.ok(audit.added.some(id => same(id,entry.identity)),'Platform-specific test was not newly added');
+  for (const entry of contract.requiredNewTests) {
+    assert.ok(audit.added.some(id => same(id,entry.identity)),'Required new test was not newly added');
     const rows = candidate.filter(row => (row.type==='test:pass'||row.type==='test:fail') && same(row.identity,entry.identity));
-    assert.equal(rows.length,1,'Platform-specific test must have one outcome');
+    assert.equal(rows.length,1,'Required new test must have one outcome');
     assert.equal(rows[0].type,'test:pass');
     assert.equal(rows[0].todo,false);
-    const skip = entry.skipPlatforms.includes(platform);
-    assert.deepEqual(rows[0].skip,skip?entry.skip:false,'Unexpected platform-specific skip disposition');
-    if (skip) expectedSkips.push(entry.identity);
+    assert.equal(rows[0].skip,false,'Required new test must execute');
   }
   const unchanged = ['addedFailures','changedFailures','equivalentFailures','removedFailures','changedSkips','newTodos'];
   const check = (result,missing) => {
     assert.ok(result.strictGreen.baseline && result.strictGreen.candidate,'Strict green required');
     assert.ok(unchanged.every(key => result[key].length===0),'Unexpected failure, skip or todo');
     assert.deepEqual(sorted(result.missingTests),sorted(missing),'Unexpected missing test identities');
-    assert.deepEqual(sorted(result.newSkips),sorted(expectedSkips),'Unexpected new skip');
-    assert.equal(result.differentialPass,missing.length===0&&expectedSkips.length===0,'Inconsistent differential disposition');
+    assert.equal(result.newSkips.length,0,'Unexpected new skip');
+    assert.equal(result.differentialPass,missing.length===0,'Inconsistent differential disposition');
   };
   check(raw,[...contract.moves,...contract.replacements].map(pair=>pair.before));
   const migrated=applyReviewedIdentityMigration(baseline,candidate,contract.moves);
@@ -91,7 +88,7 @@ export function qualifyReports(baseline,candidate,locations,platform,contract = 
   });
   const translated = compareReports(baseline,revised,locations);
   check(translated,[]);
-  return {raw,translated,audit,reviewedPairs:contract.moves,reviewedReplacements:contract.replacements,platformSkips:expectedSkips,qualification:'V111_CELL_PASS',releaseAuthorization:false,historicalGateChanged:false};
+  return {raw,translated,audit,reviewedPairs:contract.moves,reviewedReplacements:contract.replacements,requiredNewTests:contract.requiredNewTests,qualification:'V111_CELL_PASS',releaseAuthorization:false,historicalGateChanged:false};
 }
 
 export function verifySources(baseRoot,candidateRoot,contract = policy) {
@@ -106,8 +103,8 @@ export function verifySources(baseRoot,candidateRoot,contract = policy) {
     assert.equal(git(root,'hash-object','--no-filters',source.file),source[role+'Blob']);
   }
   for (const pair of [...contract.moves,...contract.replacements]) assert.ok(contract.sources.some(source=>source.file===pair.before.file&&source.file===pair.after.file),'Migration outside reviewed test source');
-  for (const entry of contract.addedPlatformTests) {
-    assert.throws(()=>execFileSync('git',['-C',baseRoot,'cat-file','-e','HEAD:'+entry.identity.file],{stdio:'ignore'}),'Platform-specific test file unexpectedly existed in baseline');
+  for (const entry of contract.requiredNewTests) {
+    assert.throws(()=>execFileSync('git',['-C',baseRoot,'cat-file','-e','HEAD:'+entry.identity.file],{stdio:'ignore'}),'Required new test file unexpectedly existed in baseline');
     assert.equal(git(candidateRoot,'rev-parse','HEAD:'+entry.identity.file),entry.candidateBlob);
     assert.equal(git(candidateRoot,'hash-object','--no-filters',entry.identity.file),entry.candidateBlob);
   }
@@ -146,7 +143,7 @@ if (process.argv[1] && import.meta.url===pathToFileURL(path.resolve(process.argv
       verifyInventory(expected,p.files);
     }
     const locations={baseline:{root:baseRoot,tempRoot:tmpdir()},candidate:{root:candidateRoot,tempRoot:tmpdir()}},runtime={node,platform,arch};
-    const result=qualifyReports(records(a),records(b),locations,platform);
+    const result=qualifyReports(records(a),records(b),locations);
     assert.deepEqual({...result.raw,runtime},read(path.join(evidence,'comparison.json')),'Raw comparator evidence differs');
     assert.equal(Number(readFileSync(path.join(evidence,'raw-comparator.exit'),'utf8').trim()),result.raw.differentialPass?0:1,'Raw comparator exit mismatch');
     writeFileSync(path.join(evidence,'v111-comparison.json'),JSON.stringify({...result,runtime,baselineRevision:policy.baseline,candidateRevision:policy.candidate},null,2)+'\n');

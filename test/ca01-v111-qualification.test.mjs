@@ -9,26 +9,24 @@ const row=(identity,skip=false)=>({type:'test:pass',identity,skip,todo:false,err
 const report=rows=>[...rows,...Object.entries({tests:rows.length,pass:rows.filter(r=>r.type==='test:pass'&&!r.skip&&!r.todo).length,fail:rows.filter(r=>r.type==='test:fail'&&!r.todo).length,cancelled:0,skipped:rows.filter(r=>r.skip).length,todo:rows.filter(r=>r.todo).length}).map(([key,value])=>({type:'test:diagnostic',message:`${key} ${value}`}))];
 const locations={baseline:{root:'/baseline',tempRoot:'/tmp'},candidate:{root:'/candidate',tempRoot:'/tmp'}};
 const base=[...policy.moves,...policy.replacements].map(pair=>row(pair.before));
-const candidate=platform=>[...policy.moves,...policy.replacements].map(pair=>row(pair.after)).concat(policy.addedPlatformTests.map(entry=>row(entry.identity,entry.skipPlatforms.includes(platform)?entry.skip:false)));
-const qualify=(platform,b=base,c=candidate(platform))=>qualifyReports(report(b),report(c),locations,platform);
+const candidate=()=>[...policy.moves,...policy.replacements].map(pair=>row(pair.after)).concat(policy.requiredNewTests.map(entry=>row(entry.identity)));
+const qualify=(b=base,c=candidate())=>qualifyReports(report(b),report(c),locations);
 
-test('exact reviewed identities translate without masking raw missing tests or platform-only new skips',()=>{
- for(const platform of ['darwin','linux','win32']){
-  const result=qualify(platform);
+test('exact reviewed identities translate without masking raw missing tests and require every new test',()=>{
+  const result=qualify();
   assert.equal(result.raw.missingTests.length,policy.moves.length+policy.replacements.length);
   assert.equal(result.translated.missingTests.length,0);
-  assert.equal(result.translated.newSkips.length,{darwin:3,linux:2,win32:1}[platform]);
-  assert.equal(result.translated.differentialPass,false);
+  assert.equal(result.translated.newSkips.length,0);
+  assert.equal(result.translated.differentialPass,true);
   assert.equal(result.qualification,'V111_CELL_PASS');
   assert.equal(result.historicalGateChanged,false);
   assert.equal(result.releaseAuthorization,false);
- }
 });
 
-test('fails closed for unmapped disappearance, changed coordinates or disposition, and unreviewed platform skips',()=>{
- const c=candidate('darwin');
- for(const altered of [c.slice(1),c.map((r,i)=>i===0?{...r,identity:{...r.identity,column:r.identity.column+1}}:r),c.map((r,i)=>i===0?{...r,skip:true}:r),c.map((r,i)=>i===0?{...r,type:'test:fail',error:{message:'broken'}}:r),c.map((r,i)=>i===c.length-1?{...r,skip:false}:r),[...c,row({file:'test/existing.test.ts',line:1,column:1,nesting:0,name:'unreviewed skip'},true)]])assert.throws(()=>qualify('darwin',base,altered));
- assert.throws(()=>qualify('win32',base,c));
+test('fails closed for unmapped disappearance, changed coordinates or disposition, and any new skips or missing required test',()=>{
+ const c=candidate();
+ for(const altered of [c.slice(1),c.map((r,i)=>i===0?{...r,identity:{...r.identity,column:r.identity.column+1}}:r),c.map((r,i)=>i===0?{...r,skip:true}:r),c.map((r,i)=>i===0?{...r,type:'test:fail',error:{message:'broken'}}:r),c.map((r,i)=>i===c.length-1?{...r,skip:true}:r),[...c,row({file:'test/existing.test.ts',line:1,column:1,nesting:0,name:'unreviewed skip'},true)]])assert.throws(()=>qualify(base,altered));
+ assert.throws(()=>qualify(base,c.slice(0,-1)));
 });
 
 test('exact scoped route keeps historical protection for unrelated branches, changed base, or product delta',()=>{

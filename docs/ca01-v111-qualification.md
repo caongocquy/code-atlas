@@ -21,15 +21,15 @@ The unchanged raw comparator is always preserved, including its exit status.
 The reviewed identity policy admits only exact source-bound coordinate moves,
 one intentional AGY detection-test replacement (valid AGY-only configuration
 is now an installation signal, while generic Gemini/malformed/unrelated
-configuration remains rejected), and three newly added platform-specific
-checks: Windows ConPTY spinner and Windows path-rejection tests must run and
-pass on Windows (skipped on Darwin/Linux); the pinned Linux x64 native runtime
-identity test must run and pass on Linux (skipped on Darwin/Windows). Both role suites must be strict green; no existing test may
+configuration remains rejected), and three required new checks on every native cell:
+real terminal spinner (ConPTY on Windows, PTY on Darwin/Linux), rejection of
+non-local Windows path spellings, and pinned runtime identity plus explicit trust
+(or fail-closed unsupported runtime). Both role suites must be strict green; no existing test may
 be removed outside the reviewed replacement, get a different outcome, become
 skipped, or be replaced by an ambiguous identity. No new failure or todo is
-allowed. No general name-only fallback is used. The raw and reviewed reports
+allowed. Every new check must execute, with zero new skips across the entire suite.
+The portable comparator and historical policies remain unchanged. No general name-only fallback is used. The raw and reviewed reports
 are emitted together with per-cell runtime and provenance.
 
 A passing v1.11.0 cell is independent qualification evidence, never permission
-to merge or publish. Hosted cancellations are not passes. Runtime-specific
-skip records are not counted as executed tests.
+to merge or publish. Hosted cancellations are not passes. No skipped test is counted as executed.
