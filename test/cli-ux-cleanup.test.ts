@@ -130,7 +130,7 @@ function count(text: string, pattern: RegExp): number {
 
 test("interactive command startup displays the pixel logo", async () => {
   const { output } = await withFakeTty(async () => createCliCommandReporter({ command: "integrations" }));
-  assert.match(output, /██████╗/);
+  assert.match(output, /▄▀▀▀ {2}▄▀▀▀▄/);
   assert.equal(count(output, /Agent integrations/g), 1);
 });
 
@@ -139,7 +139,7 @@ test("root and command help display the logo with terminal capabilities", async 
   try {
     for (const args of [[], ["--help"], ["status", "--help"]]) {
       const { stdout } = await runCliInTty(repoPath, args);
-      assert.match(stdout, /██████╗/);
+      assert.match(stdout, /▄▀▀▀ {2}▄▀▀▀▄/);
       assert.match(stdout, /Usage: code-atlas/);
     }
   } finally {
@@ -160,7 +160,7 @@ test("JSON help and version output stay undecorated with terminal capabilities",
   try {
     for (const args of [["--help", "--json"], ["status", "--help", "--json"], ["--version"]]) {
       const { stdout } = await runCliInTty(repoPath, args);
-      assert.doesNotMatch(stdout, /██████╗|CODEATLAS|┌/);
+      assert.doesNotMatch(stdout, /▄▀▀▀ {2}▄▀▀▀▄|◈ CodeAtlas|CODEATLAS|┌/);
     }
   } finally {
     await rm(repoPath, { recursive: true, force: true });
