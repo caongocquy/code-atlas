@@ -4,9 +4,11 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import process from 'node:process';
+import { URL } from 'node:url';
 
 const workflow = readFileSync(new URL('../.github/workflows/phase14b-parser-platform.yml', import.meta.url), 'utf8');
-const diffScript = workflow.match(/          base="\$EVENT_BASE"\n[\s\S]*?          git diff --name-only "\$base" HEAD > "\$RUNNER_TEMP\/ca01-paths.txt"/)?.[0];
+const diffScript = workflow.match(/ {10}base="\$EVENT_BASE"\n[\s\S]*? {10}git diff --name-only "\$base" HEAD > "\$RUNNER_TEMP\/ca01-paths.txt"/)?.[0];
 assert.ok(diffScript, 'Expected the actual workflow diff-base block');
 
 function fixture() {
