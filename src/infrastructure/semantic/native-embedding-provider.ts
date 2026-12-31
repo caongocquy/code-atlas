@@ -23,6 +23,10 @@ const ORT_ASSETS = {
     library: "libonnxruntime.1.30.0.dylib",
     hashes: { "libonnxruntime.1.30.0.dylib": "685d2be5dba1309c89d3a5324b7fd06a5c42f1a61bfea32d14c4cc28d072121d" },
   },
+  "linux-x64": {
+    library: "libonnxruntime.so.1",
+    hashes: { "libonnxruntime.so.1": "ffb75a925ba05e47b235bb66e3e3911714a80b328a9c9425539feb204aa32a23" },
+  },
   "win32-x64": {
     library: "onnxruntime.dll",
     hashes: {
@@ -59,7 +63,7 @@ export function createNativeEmbeddingProvider(
   let closed = false;
 
   async function validateAssets() {
-    if (!runtime) throw error("only developer macOS arm64 and Windows x64 prototypes are supported");
+    if (!runtime) throw error("only developer macOS arm64, Windows x64 and Linux x64 prototypes are supported");
     if (!modelAsset || input.model !== hello.model || input.revision !== hello.revision || input.dimensions !== hello.dimensions) throw error("model, revision and precision must match the pinned prototype");
     if (!trustedPath || !isAbsoluteNativeRunnerPath(trustedPath) || !runnerHash || !/^[a-f0-9]{64}$/.test(runnerHash)) throw error("explicit absolute CODEATLAS_NATIVE_EMBEDDING_RUNNER and CODEATLAS_NATIVE_EMBEDDING_RUNNER_SHA256 are required");
     const runner = await fs.realpath(trustedPath);

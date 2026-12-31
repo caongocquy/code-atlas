@@ -106,7 +106,7 @@ when it is excluded from source indexing by size.
 ## Experimental native embedding worker (developer only)
 
 The default semantic provider remains Transformers.js + ONNX Runtime. An
-experimental **macOS arm64 / Windows x64** native worker can be built from source
+experimental **macOS arm64 / Windows x64 / Linux x64** native worker can be built from source
 without changing existing installs or requiring Rust for normal CodeAtlas usage.
 It currently supports only the pinned `Xenova/all-MiniLM-L6-v2` model below,
 with FP32 or explicitly selected INT8 (q8) weights.
@@ -172,7 +172,7 @@ SHA-256 is
 The native provider verifies it before running. FP32 remains the default
 precision; q8 is an explicit experiment, not a retrieval-quality recommendation.
 
-Native binaries are **not shipped in npm or portable releases**. No Linux or
+Native binaries are **not shipped in npm or portable releases**. No Linux ARM64 or
 Intel Mac support is claimed. A later release would need immutable reviewed
 per-platform binaries, ABI/hash and parity tests, distribution and signing
 verification, without requiring manual build steps.

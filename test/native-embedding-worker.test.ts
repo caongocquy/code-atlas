@@ -154,3 +154,21 @@ test("Windows native runner configuration rejects drive-relative or root-relativ
    assert.throws(()=>parseSemanticProviderConfig({...config,runnerPath}),/runnerPath/i);
  }
 });
+
+test("Linux x64 native worker binds the pinned CPU runtime identity and requires explicit trust", { skip: process.platform !== "linux" || process.arch !== "x64" }, async () => {
+ const key = "CODEATLAS_NATIVE_EMBEDDING_RUNNER";
+ const hashKey = "CODEATLAS_NATIVE_EMBEDDING_RUNNER_SHA256";
+ const previous = process.env[key];
+ const previousHash = process.env[hashKey];
+ delete process.env[key];
+ delete process.env[hashKey];
+ try {
+  const provider = createSemanticEmbeddingProvider({type:"builtin-local",model,revision,dimensions:384,backend:"rust-ort",precision:"q8"});
+  assert.match(provider.version, /runtime-linux-x64-ffb75a925ba05e47b235bb66e3e3911714a80b328a9c9425539feb204aa32a23/);
+  await assert.rejects(provider.isAvailable(),/explicit absolute/);
+  await provider.close?.();
+ } finally {
+  if (previous === undefined) delete process.env[key]; else process.env[key] = previous;
+  if (previousHash === undefined) delete process.env[hashKey]; else process.env[hashKey] = previousHash;
+ }
+});
