@@ -1,24 +1,499 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="754" viewBox="0 0 1180 754"><rect width="1180" height="754" rx="14" fill="#111827"/><circle cx="28" cy="28" r="6" fill="#fb7185"/><circle cx="48" cy="28" r="6" fill="#facc15"/><circle cx="68" cy="28" r="6" fill="#4ade80"/><text x="100" y="34" fill="#9ca3af" font-family="SFMono-Regular,Menlo,Consolas,monospace" font-size="14">CodeAtlas</text><text x="28" y="78" font-family="SFMono-Regular,Menlo,Consolas,monospace" font-size="16"><tspan fill="#22d3ee" font-weight="700">$</tspan><tspan fill="#e5e7eb"> code-atlas init</tspan></text>
-<text x="28" y="105" font-family="SFMono-Regular,Menlo,Consolas,monospace" font-size="16"><tspan fill="#e5e7eb">CodeAtlas Init</tspan></text>
-<text x="28" y="132" font-family="SFMono-Regular,Menlo,Consolas,monospace" font-size="16"><tspan fill="#22d3ee" font-weight="700">CODEATLAS</tspan></text>
-<text x="28" y="159" font-family="SFMono-Regular,Menlo,Consolas,monospace" font-size="16"><tspan fill="#6b7280">Local-first change intelligence</tspan></text>
-<text x="28" y="186" font-family="SFMono-Regular,Menlo,Consolas,monospace" font-size="16"> </text>
-<text x="28" y="213" font-family="SFMono-Regular,Menlo,Consolas,monospace" font-size="16"><tspan fill="#e5e7eb" font-weight="700">Repository</tspan></text>
-<text x="28" y="240" font-family="SFMono-Regular,Menlo,Consolas,monospace" font-size="16"><tspan fill="#6b7280">Repository   </tspan><tspan fill="#e5e7eb">  </tspan><tspan fill="#6b7280">demo-repo</tspan></text>
-<text x="28" y="267" font-family="SFMono-Regular,Menlo,Consolas,monospace" font-size="16"><tspan fill="#6b7280">Git          </tspan><tspan fill="#e5e7eb">  detected</tspan></text>
-<text x="28" y="294" font-family="SFMono-Regular,Menlo,Consolas,monospace" font-size="16"><tspan fill="#6b7280">State        </tspan><tspan fill="#e5e7eb">  .codeatlas/</tspan></text>
-<text x="28" y="321" font-family="SFMono-Regular,Menlo,Consolas,monospace" font-size="16"><tspan fill="#6b7280">Index        </tspan><tspan fill="#e5e7eb">  </tspan><tspan fill="#4ade80">ready</tspan></text>
-<text x="28" y="348" font-family="SFMono-Regular,Menlo,Consolas,monospace" font-size="16"><tspan fill="#6b7280">Source files </tspan><tspan fill="#e5e7eb">  5</tspan></text>
-<text x="28" y="375" font-family="SFMono-Regular,Menlo,Consolas,monospace" font-size="16"><tspan fill="#6b7280">Indexed files</tspan><tspan fill="#e5e7eb">  3</tspan></text>
-<text x="28" y="402" font-family="SFMono-Regular,Menlo,Consolas,monospace" font-size="16"><tspan fill="#6b7280">Symbols      </tspan><tspan fill="#e5e7eb">  8</tspan></text>
-<text x="28" y="429" font-family="SFMono-Regular,Menlo,Consolas,monospace" font-size="16"><tspan fill="#6b7280">Relationships</tspan><tspan fill="#e5e7eb">  7</tspan></text>
-<text x="28" y="456" font-family="SFMono-Regular,Menlo,Consolas,monospace" font-size="16"><tspan fill="#6b7280">Graph        </tspan><tspan fill="#e5e7eb">  ✓ ready</tspan></text>
-<text x="28" y="483" font-family="SFMono-Regular,Menlo,Consolas,monospace" font-size="16"><tspan fill="#6b7280">Lexical      </tspan><tspan fill="#e5e7eb">  ✓ ready</tspan></text>
-<text x="28" y="510" font-family="SFMono-Regular,Menlo,Consolas,monospace" font-size="16"><tspan fill="#6b7280">Guidance     </tspan><tspan fill="#e5e7eb">  updated</tspan></text>
-<text x="28" y="537" font-family="SFMono-Regular,Menlo,Consolas,monospace" font-size="16"> </text>
-<text x="28" y="564" font-family="SFMono-Regular,Menlo,Consolas,monospace" font-size="16"><tspan fill="#e5e7eb" font-weight="700">Result</tspan></text>
-<text x="28" y="591" font-family="SFMono-Regular,Menlo,Consolas,monospace" font-size="16"><tspan fill="#e5e7eb">Duration  0.05s</tspan></text>
-<text x="28" y="618" font-family="SFMono-Regular,Menlo,Consolas,monospace" font-size="16"> </text>
-<text x="28" y="645" font-family="SFMono-Regular,Menlo,Consolas,monospace" font-size="16"><tspan fill="#e5e7eb">┌─────────────────────────┐</tspan></text>
-<text x="28" y="672" font-family="SFMono-Regular,Menlo,Consolas,monospace" font-size="16"><tspan fill="#e5e7eb">│ </tspan><tspan fill="#4ade80">✓</tspan><tspan fill="#e5e7eb"> </tspan><tspan fill="#4ade80">CodeAtlas initialized</tspan><tspan fill="#e5e7eb">│</tspan></text>
-<text x="28" y="699" font-family="SFMono-Regular,Menlo,Consolas,monospace" font-size="16"><tspan fill="#e5e7eb">└─────────────────────────┘</tspan></text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="951" height="669" viewBox="0 0 951 669">
+<rect width="951" height="669" rx="14" fill="#111827"/>
+<circle cx="25" cy="23" r="6" fill="#fb7185"/><circle cx="45" cy="23" r="6" fill="#facc15"/><circle cx="65" cy="23" r="6" fill="#4ade80"/>
+<text x="87" y="28" fill="#a1a1aa" font-family="Menlo,Consolas,monospace" font-size="13">CodeAtlas · local build · macOS ARM64</text>
+<text x="24" y="58" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">$ code-atlas init</text>
+<text x="24.00" y="87" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">┌</text>
+<text x="24.00" y="105" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">│</text>
+<text x="24.00" y="123" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">│</text>
+<rect x="51.09" y="117" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="60.12" y="108" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="69.15" y="108" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="78.18" y="108" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="105.27" y="117" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="114.30" y="108" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="123.33" y="108" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="132.36" y="108" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="141.39" y="117" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="159.45" y="108" width="9.03" height="18" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="168.48" y="108" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="177.51" y="108" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="186.54" y="108" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="195.57" y="117" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="213.63" y="108" width="9.03" height="18" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="222.66" y="108" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="231.69" y="108" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="240.72" y="108" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="249.75" y="108" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="276.84" y="117" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="285.87" y="108" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="294.90" y="108" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="303.93" y="108" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="312.96" y="117" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="331.02" y="108" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="340.05" y="108" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="349.08" y="108" width="9.03" height="18" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="358.11" y="108" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="367.14" y="108" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="385.20" y="108" width="9.03" height="18" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="439.38" y="117" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="448.41" y="108" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="457.44" y="108" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="466.47" y="108" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="475.50" y="117" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="493.56" y="117" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="502.59" y="108" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="511.62" y="108" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="520.65" y="108" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="529.68" y="108" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<text x="24.00" y="141" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">│</text>
+<rect x="51.09" y="126" width="9.03" height="18" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="105.27" y="126" width="9.03" height="18" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="141.39" y="126" width="9.03" height="18" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="159.45" y="126" width="9.03" height="18" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="195.57" y="126" width="9.03" height="18" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="213.63" y="126" width="9.03" height="18" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="222.66" y="126" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="231.69" y="126" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="240.72" y="126" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="276.84" y="126" width="9.03" height="18" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="285.87" y="126" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="294.90" y="126" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="303.93" y="126" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="312.96" y="126" width="9.03" height="18" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="349.08" y="126" width="9.03" height="18" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="385.20" y="126" width="9.03" height="18" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="439.38" y="126" width="9.03" height="18" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="448.41" y="126" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="457.44" y="126" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="466.47" y="126" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="475.50" y="126" width="9.03" height="18" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="502.59" y="126" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="511.62" y="126" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="520.65" y="126" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="529.68" y="135" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<text x="24.00" y="159" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">│</text>
+<rect x="60.12" y="144" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="69.15" y="144" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="78.18" y="144" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="114.30" y="144" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="123.33" y="144" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="132.36" y="144" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="159.45" y="144" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="168.48" y="144" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="177.51" y="144" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="186.54" y="144" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="213.63" y="144" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="222.66" y="144" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="231.69" y="144" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="240.72" y="144" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="249.75" y="144" width="9.03" height="9" fill="#89dceb" shape-rendering="crispEdges"/>
+<rect x="276.84" y="144" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="312.96" y="144" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="349.08" y="144" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="385.20" y="144" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="394.23" y="144" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="403.26" y="144" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="412.29" y="144" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="421.32" y="144" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="439.38" y="144" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="475.50" y="144" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="493.56" y="144" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="502.59" y="144" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="511.62" y="144" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<rect x="520.65" y="144" width="9.03" height="9" fill="#d8dee9" shape-rendering="crispEdges"/>
+<text x="24.00" y="177" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">│</text>
+<text x="51.09" y="177" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">R</text>
+<text x="60.12" y="177" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="69.15" y="177" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">p</text>
+<text x="78.18" y="177" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">o</text>
+<text x="87.21" y="177" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">s</text>
+<text x="96.24" y="177" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">i</text>
+<text x="105.27" y="177" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">t</text>
+<text x="114.30" y="177" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">o</text>
+<text x="123.33" y="177" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">r</text>
+<text x="132.36" y="177" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">y</text>
+<text x="150.42" y="177" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">i</text>
+<text x="159.45" y="177" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">n</text>
+<text x="168.48" y="177" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">d</text>
+<text x="177.51" y="177" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="186.54" y="177" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">x</text>
+<text x="195.57" y="177" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">i</text>
+<text x="204.60" y="177" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">n</text>
+<text x="213.63" y="177" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">g</text>
+<text x="24.00" y="195" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">│</text>
+<text x="24.00" y="213" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">◇</text>
+<text x="51.09" y="213" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">C</text>
+<text x="60.12" y="213" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">o</text>
+<text x="69.15" y="213" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">d</text>
+<text x="78.18" y="213" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="87.21" y="213" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">A</text>
+<text x="96.24" y="213" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">t</text>
+<text x="105.27" y="213" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">l</text>
+<text x="114.30" y="213" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">a</text>
+<text x="123.33" y="213" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">s</text>
+<text x="141.39" y="213" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">I</text>
+<text x="150.42" y="213" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">n</text>
+<text x="159.45" y="213" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">i</text>
+<text x="168.48" y="213" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">t</text>
+<text x="24.00" y="231" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">│</text>
+<text x="24.00" y="249" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">◆</text>
+<text x="51.09" y="249" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">I</text>
+<text x="60.12" y="249" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">n</text>
+<text x="69.15" y="249" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">i</text>
+<text x="78.18" y="249" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">t</text>
+<text x="87.21" y="249" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">i</text>
+<text x="96.24" y="249" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">a</text>
+<text x="105.27" y="249" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">l</text>
+<text x="114.30" y="249" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">i</text>
+<text x="123.33" y="249" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">z</text>
+<text x="132.36" y="249" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">i</text>
+<text x="141.39" y="249" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">n</text>
+<text x="150.42" y="249" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">g</text>
+<text x="168.48" y="249" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">r</text>
+<text x="177.51" y="249" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="186.54" y="249" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">p</text>
+<text x="195.57" y="249" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">o</text>
+<text x="204.60" y="249" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">s</text>
+<text x="213.63" y="249" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">i</text>
+<text x="222.66" y="249" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">t</text>
+<text x="231.69" y="249" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">o</text>
+<text x="240.72" y="249" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">r</text>
+<text x="249.75" y="249" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">y</text>
+<text x="267.81" y="249" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">c</text>
+<text x="276.84" y="249" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">o</text>
+<text x="285.87" y="249" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">m</text>
+<text x="294.90" y="249" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">p</text>
+<text x="303.93" y="249" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">l</text>
+<text x="312.96" y="249" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="321.99" y="249" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">t</text>
+<text x="331.02" y="249" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="24.00" y="267" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">│</text>
+<text x="24.00" y="285" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">◆</text>
+<text x="51.09" y="285" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">A</text>
+<text x="60.12" y="285" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">n</text>
+<text x="69.15" y="285" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">a</text>
+<text x="78.18" y="285" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">l</text>
+<text x="87.21" y="285" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">y</text>
+<text x="96.24" y="285" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">z</text>
+<text x="105.27" y="285" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">i</text>
+<text x="114.30" y="285" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">n</text>
+<text x="123.33" y="285" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">g</text>
+<text x="141.39" y="285" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">r</text>
+<text x="150.42" y="285" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="159.45" y="285" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">p</text>
+<text x="168.48" y="285" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">o</text>
+<text x="177.51" y="285" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">s</text>
+<text x="186.54" y="285" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">i</text>
+<text x="195.57" y="285" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">t</text>
+<text x="204.60" y="285" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">o</text>
+<text x="213.63" y="285" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">r</text>
+<text x="222.66" y="285" fill="#89dceb" font-family="Menlo,Consolas,monospace" font-size="15">y</text>
+<text x="240.72" y="285" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">c</text>
+<text x="249.75" y="285" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">o</text>
+<text x="258.78" y="285" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">m</text>
+<text x="267.81" y="285" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">p</text>
+<text x="276.84" y="285" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">l</text>
+<text x="285.87" y="285" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="294.90" y="285" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">t</text>
+<text x="303.93" y="285" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="24.00" y="303" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">│</text>
+<text x="24.00" y="321" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">◆</text>
+<text x="51.09" y="321" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15" font-weight="700">R</text>
+<text x="60.12" y="321" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15" font-weight="700">e</text>
+<text x="69.15" y="321" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15" font-weight="700">p</text>
+<text x="78.18" y="321" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15" font-weight="700">o</text>
+<text x="87.21" y="321" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15" font-weight="700">s</text>
+<text x="96.24" y="321" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15" font-weight="700">i</text>
+<text x="105.27" y="321" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15" font-weight="700">t</text>
+<text x="114.30" y="321" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15" font-weight="700">o</text>
+<text x="123.33" y="321" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15" font-weight="700">r</text>
+<text x="132.36" y="321" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15" font-weight="700">y</text>
+<text x="24.00" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">│</text>
+<text x="51.09" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">R</text>
+<text x="60.12" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="69.15" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">p</text>
+<text x="78.18" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">o</text>
+<text x="87.21" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">s</text>
+<text x="96.24" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">i</text>
+<text x="105.27" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">t</text>
+<text x="114.30" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">o</text>
+<text x="123.33" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">r</text>
+<text x="132.36" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">y</text>
+<text x="186.54" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">/</text>
+<text x="195.57" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">p</text>
+<text x="204.60" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">r</text>
+<text x="213.63" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">i</text>
+<text x="222.66" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">v</text>
+<text x="231.69" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">a</text>
+<text x="240.72" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">t</text>
+<text x="249.75" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="258.78" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">/</text>
+<text x="267.81" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">t</text>
+<text x="276.84" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">m</text>
+<text x="285.87" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">p</text>
+<text x="294.90" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">/</text>
+<text x="303.93" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">c</text>
+<text x="312.96" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">o</text>
+<text x="321.99" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">d</text>
+<text x="331.02" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="340.05" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">a</text>
+<text x="349.08" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">t</text>
+<text x="358.11" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">l</text>
+<text x="367.14" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">a</text>
+<text x="376.17" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">s</text>
+<text x="385.20" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">-</text>
+<text x="394.23" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">l</text>
+<text x="403.26" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">o</text>
+<text x="412.29" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">g</text>
+<text x="421.32" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">o</text>
+<text x="430.35" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">-</text>
+<text x="439.38" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">d</text>
+<text x="448.41" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="457.44" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">m</text>
+<text x="466.47" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">o</text>
+<text x="475.50" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">.</text>
+<text x="484.53" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">R</text>
+<text x="493.56" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">k</text>
+<text x="502.59" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">H</text>
+<text x="511.62" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">K</text>
+<text x="520.65" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">u</text>
+<text x="529.68" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">L</text>
+<text x="538.71" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">w</text>
+<text x="547.74" y="339" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">s</text>
+<text x="24.00" y="357" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">│</text>
+<text x="51.09" y="357" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">G</text>
+<text x="60.12" y="357" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">i</text>
+<text x="69.15" y="357" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">t</text>
+<text x="186.54" y="357" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">d</text>
+<text x="195.57" y="357" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="204.60" y="357" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">t</text>
+<text x="213.63" y="357" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="222.66" y="357" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">c</text>
+<text x="231.69" y="357" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">t</text>
+<text x="240.72" y="357" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="249.75" y="357" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">d</text>
+<text x="24.00" y="375" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">│</text>
+<text x="51.09" y="375" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">S</text>
+<text x="60.12" y="375" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">t</text>
+<text x="69.15" y="375" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">a</text>
+<text x="78.18" y="375" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">t</text>
+<text x="87.21" y="375" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="186.54" y="375" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">.</text>
+<text x="195.57" y="375" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">c</text>
+<text x="204.60" y="375" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">o</text>
+<text x="213.63" y="375" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">d</text>
+<text x="222.66" y="375" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="231.69" y="375" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">a</text>
+<text x="240.72" y="375" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">t</text>
+<text x="249.75" y="375" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">l</text>
+<text x="258.78" y="375" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">a</text>
+<text x="267.81" y="375" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">s</text>
+<text x="276.84" y="375" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">/</text>
+<text x="24.00" y="393" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">│</text>
+<text x="51.09" y="393" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">I</text>
+<text x="60.12" y="393" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">n</text>
+<text x="69.15" y="393" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">d</text>
+<text x="78.18" y="393" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="87.21" y="393" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">x</text>
+<text x="186.54" y="393" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">r</text>
+<text x="195.57" y="393" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="204.60" y="393" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">a</text>
+<text x="213.63" y="393" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">d</text>
+<text x="222.66" y="393" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">y</text>
+<text x="24.00" y="411" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">│</text>
+<text x="51.09" y="411" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">S</text>
+<text x="60.12" y="411" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">o</text>
+<text x="69.15" y="411" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">u</text>
+<text x="78.18" y="411" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">r</text>
+<text x="87.21" y="411" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">c</text>
+<text x="96.24" y="411" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="114.30" y="411" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">f</text>
+<text x="123.33" y="411" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">i</text>
+<text x="132.36" y="411" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">l</text>
+<text x="141.39" y="411" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="150.42" y="411" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">s</text>
+<text x="186.54" y="411" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">4</text>
+<text x="24.00" y="429" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">│</text>
+<text x="51.09" y="429" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">I</text>
+<text x="60.12" y="429" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">n</text>
+<text x="69.15" y="429" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">d</text>
+<text x="78.18" y="429" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="87.21" y="429" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">x</text>
+<text x="96.24" y="429" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="105.27" y="429" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">d</text>
+<text x="123.33" y="429" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">f</text>
+<text x="132.36" y="429" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">i</text>
+<text x="141.39" y="429" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">l</text>
+<text x="150.42" y="429" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="159.45" y="429" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">s</text>
+<text x="186.54" y="429" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">4</text>
+<text x="24.00" y="447" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">│</text>
+<text x="51.09" y="447" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">S</text>
+<text x="60.12" y="447" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">y</text>
+<text x="69.15" y="447" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">m</text>
+<text x="78.18" y="447" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">b</text>
+<text x="87.21" y="447" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">o</text>
+<text x="96.24" y="447" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">l</text>
+<text x="105.27" y="447" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">s</text>
+<text x="186.54" y="447" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">9</text>
+<text x="24.00" y="465" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">│</text>
+<text x="51.09" y="465" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">R</text>
+<text x="60.12" y="465" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="69.15" y="465" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">l</text>
+<text x="78.18" y="465" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">a</text>
+<text x="87.21" y="465" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">t</text>
+<text x="96.24" y="465" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">i</text>
+<text x="105.27" y="465" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">o</text>
+<text x="114.30" y="465" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">n</text>
+<text x="123.33" y="465" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">s</text>
+<text x="132.36" y="465" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">h</text>
+<text x="141.39" y="465" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">i</text>
+<text x="150.42" y="465" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">p</text>
+<text x="159.45" y="465" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">s</text>
+<text x="186.54" y="465" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">1</text>
+<text x="195.57" y="465" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">2</text>
+<text x="24.00" y="483" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">│</text>
+<text x="51.09" y="483" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">G</text>
+<text x="60.12" y="483" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">r</text>
+<text x="69.15" y="483" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">a</text>
+<text x="78.18" y="483" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">p</text>
+<text x="87.21" y="483" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">h</text>
+<text x="186.54" y="483" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">✓</text>
+<text x="204.60" y="483" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">r</text>
+<text x="213.63" y="483" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="222.66" y="483" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">a</text>
+<text x="231.69" y="483" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">d</text>
+<text x="240.72" y="483" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">y</text>
+<text x="24.00" y="501" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">│</text>
+<text x="51.09" y="501" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">L</text>
+<text x="60.12" y="501" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="69.15" y="501" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">x</text>
+<text x="78.18" y="501" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">i</text>
+<text x="87.21" y="501" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">c</text>
+<text x="96.24" y="501" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">a</text>
+<text x="105.27" y="501" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">l</text>
+<text x="186.54" y="501" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">✓</text>
+<text x="204.60" y="501" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">r</text>
+<text x="213.63" y="501" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="222.66" y="501" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">a</text>
+<text x="231.69" y="501" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">d</text>
+<text x="240.72" y="501" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">y</text>
+<text x="24.00" y="519" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">│</text>
+<text x="51.09" y="519" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">G</text>
+<text x="60.12" y="519" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">u</text>
+<text x="69.15" y="519" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">i</text>
+<text x="78.18" y="519" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">d</text>
+<text x="87.21" y="519" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">a</text>
+<text x="96.24" y="519" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">n</text>
+<text x="105.27" y="519" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">c</text>
+<text x="114.30" y="519" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="186.54" y="519" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">u</text>
+<text x="195.57" y="519" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">p</text>
+<text x="204.60" y="519" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">d</text>
+<text x="213.63" y="519" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">a</text>
+<text x="222.66" y="519" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">t</text>
+<text x="231.69" y="519" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="240.72" y="519" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">d</text>
+<text x="24.00" y="537" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">│</text>
+<text x="24.00" y="555" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">│</text>
+<text x="51.09" y="555" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15" font-weight="700">R</text>
+<text x="60.12" y="555" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15" font-weight="700">e</text>
+<text x="69.15" y="555" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15" font-weight="700">s</text>
+<text x="78.18" y="555" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15" font-weight="700">u</text>
+<text x="87.21" y="555" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15" font-weight="700">l</text>
+<text x="96.24" y="555" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15" font-weight="700">t</text>
+<text x="24.00" y="573" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">│</text>
+<text x="51.09" y="573" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">D</text>
+<text x="60.12" y="573" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">u</text>
+<text x="69.15" y="573" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">r</text>
+<text x="78.18" y="573" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">a</text>
+<text x="87.21" y="573" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">t</text>
+<text x="96.24" y="573" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">i</text>
+<text x="105.27" y="573" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">o</text>
+<text x="114.30" y="573" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">n</text>
+<text x="141.39" y="573" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">0</text>
+<text x="150.42" y="573" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">.</text>
+<text x="159.45" y="573" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">0</text>
+<text x="168.48" y="573" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">7</text>
+<text x="177.51" y="573" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">s</text>
+<text x="24.00" y="591" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">│</text>
+<text x="24.00" y="609" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">│</text>
+<text x="51.09" y="609" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">┌</text>
+<text x="60.12" y="609" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="69.15" y="609" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="78.18" y="609" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="87.21" y="609" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="96.24" y="609" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="105.27" y="609" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="114.30" y="609" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="123.33" y="609" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="132.36" y="609" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="141.39" y="609" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="150.42" y="609" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="159.45" y="609" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="168.48" y="609" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="177.51" y="609" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="186.54" y="609" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="195.57" y="609" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="204.60" y="609" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="213.63" y="609" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="222.66" y="609" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="231.69" y="609" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="240.72" y="609" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="249.75" y="609" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="258.78" y="609" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="267.81" y="609" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="276.84" y="609" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">┐</text>
+<text x="24.00" y="627" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">│</text>
+<text x="51.09" y="627" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">│</text>
+<text x="69.15" y="627" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">✓</text>
+<text x="87.21" y="627" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">C</text>
+<text x="96.24" y="627" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">o</text>
+<text x="105.27" y="627" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">d</text>
+<text x="114.30" y="627" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="123.33" y="627" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">A</text>
+<text x="132.36" y="627" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">t</text>
+<text x="141.39" y="627" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">l</text>
+<text x="150.42" y="627" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">a</text>
+<text x="159.45" y="627" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">s</text>
+<text x="177.51" y="627" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">i</text>
+<text x="186.54" y="627" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">n</text>
+<text x="195.57" y="627" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">i</text>
+<text x="204.60" y="627" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">t</text>
+<text x="213.63" y="627" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">i</text>
+<text x="222.66" y="627" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">a</text>
+<text x="231.69" y="627" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">l</text>
+<text x="240.72" y="627" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">i</text>
+<text x="249.75" y="627" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">z</text>
+<text x="258.78" y="627" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">e</text>
+<text x="267.81" y="627" fill="#a6e3a1" font-family="Menlo,Consolas,monospace" font-size="15">d</text>
+<text x="276.84" y="627" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">│</text>
+<text x="24.00" y="645" fill="#8993a4" font-family="Menlo,Consolas,monospace" font-size="15">│</text>
+<text x="51.09" y="645" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">└</text>
+<text x="60.12" y="645" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="69.15" y="645" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="78.18" y="645" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="87.21" y="645" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="96.24" y="645" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="105.27" y="645" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="114.30" y="645" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="123.33" y="645" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="132.36" y="645" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="141.39" y="645" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="150.42" y="645" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="159.45" y="645" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="168.48" y="645" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="177.51" y="645" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="186.54" y="645" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="195.57" y="645" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="204.60" y="645" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="213.63" y="645" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="222.66" y="645" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="231.69" y="645" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="240.72" y="645" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="249.75" y="645" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="258.78" y="645" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="267.81" y="645" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">─</text>
+<text x="276.84" y="645" fill="#d8dee9" font-family="Menlo,Consolas,monospace" font-size="15">┘</text>
+</svg>
