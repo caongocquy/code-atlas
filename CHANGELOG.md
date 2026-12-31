@@ -4,7 +4,18 @@ All notable changes to CodeAtlas are documented here.
 
 ## [Unreleased]
 
-## [1.10.0] - Unreleased
+## [1.10.1] - Unreleased
+
+### Added
+
+- Support Antigravity MCP configuration with `code-atlas connect agy` and automatic detection in `connect --all`. Preserve unrelated configuration, support user and project scopes, and allow reconnecting stale or disabled entries. (#72)
+
+### Fixed
+
+- Hide unconfigured reranker status in the human CLI while retaining the JSON and MCP contracts. (#72)
+- Avoid scanning a repository during semantic status when the index database does not exist, preserving freshness checks for existing indexes. (#72)
+
+## [1.10.0] - 2026-12-30
 
 ### Performance
 
