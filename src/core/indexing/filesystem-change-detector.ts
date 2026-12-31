@@ -11,7 +11,9 @@ import type { FactExtractionOutcome } from "../facts/facts-extractor.js";
 import type { ParsedFactsBlob } from "../facts/facts.types.js";
 import {
   repositoryRelativePath,
-  scanRepo,
+  scanRepository,
+  type RepositoryScan,
+  type RepositoryExcludeResolution,
   resolveRepositoryExcludes,
 } from "../repository/repository-files.js";
 import type {
@@ -46,10 +48,10 @@ export function isIndexConfigPath(relativePath: string): boolean {
     || ["pom.xml", "build.gradle", "build.gradle.kts", "pubspec.yaml", "codeatlas.config.json", ".gitignore"].includes(name);
 }
 
-export async function scanModuleConfigFiles(repoPath: string): Promise<string[]> {
+export async function scanModuleConfigFiles(repoPath: string, resolvedExcludes?: RepositoryExcludeResolution): Promise<string[]> {
   const found: string[] = [];
   const rootPath = path.resolve(repoPath);
-  const excludes = await resolveRepositoryExcludes(rootPath);
+  const excludes = resolvedExcludes ?? await resolveRepositoryExcludes(rootPath);
 
   async function visit(directory: string): Promise<void> {
     if (directory !== rootPath) {
@@ -141,15 +143,16 @@ function stateNeedsIndex(
 async function scanFiles(
   repoPath: string,
   progress: ChangeDetectorOptions["progress"],
+  excludes: RepositoryExcludeResolution,
   onPhaseTiming?: ChangeDetectorOptions["onPhaseTiming"],
-): Promise<string[]> {
+): Promise<RepositoryScan> {
   const startedAt = onPhaseTiming ? performance.now() : undefined;
   try {
-    if (!progress) return await scanRepo(repoPath);
+    if (!progress) return await scanRepository(repoPath, excludes);
     return await progress.run("Scanning repository", async (reporter) => {
-      const files = await scanRepo(repoPath);
-      reporter.update(`${files.length} found`);
-      return files;
+      const scan = await scanRepository(repoPath, excludes);
+      reporter.update(`${scan.files.length} found · ${scan.skippedLargeFileCount} oversized skipped`);
+      return scan;
     });
   } finally {
     if (startedAt !== undefined) onPhaseTiming?.("scan", performance.now() - startedAt);
@@ -161,7 +164,8 @@ export async function detectFilesystemChanges(
   options: ChangeDetectorOptions,
 ): Promise<IndexingChanges> {
   throwIfIndexCancelled(options.signal);
-  const files = await scanFiles(repoPath, options.progress, options.onPhaseTiming);
+  const excludes = await resolveRepositoryExcludes(repoPath);
+  const { files, ...scan } = await scanFiles(repoPath, options.progress, excludes, options.onPhaseTiming);
   throwIfIndexCancelled(options.signal);
   const relativeFiles = files.map((file) => repositoryRelativePath(repoPath, file));
   const currentFiles = new Set(relativeFiles);
@@ -171,7 +175,7 @@ export async function detectFilesystemChanges(
     options.store.getGenerationManifest(options.repoId)?.files.map((file) => [file.relativePath, file]) ?? [],
   );
   const candidateHint = options.candidateFiles;
-  const configPaths = await scanModuleConfigFiles(repoPath);
+  const configPaths = await scanModuleConfigFiles(repoPath, excludes);
   // The unified pipeline needs hashes for every current file to materialize
   // generation bindings and distinguish fact reuse from a parser miss.
   const shouldHashAll = true;
@@ -179,22 +183,28 @@ export async function detectFilesystemChanges(
 
   const hashes = async (reporter: { setProgress(current: number, total: number): void }) => {
     reporter.setProgress(0, files.length);
-    for (let index = 0; index < files.length; index += 1) {
+    const maxConcurrentSourceHashes = 8;
+    for (let start = 0; start < files.length; start += maxConcurrentSourceHashes) {
       throwIfIndexCancelled(options.signal);
-      const file = files[index];
-      const relativeFile = relativeFiles[index];
+      // Drain every started read before failing or cancelling; apply results in
+      // original file order so hash map order and the first source error stay stable.
+      const batch = await Promise.allSettled(files.slice(start, start + maxConcurrentSourceHashes).map(async (file, offset) => {
+        const index = start + offset;
+        const relativeFile = relativeFiles[index];
+        if (!file || !relativeFile) return undefined;
+        const shouldHash = shouldHashAll || candidateHint?.has(relativeFile) === true;
+        const hash = shouldHash ? createFileHash(await fs.readFile(file, "utf8")) : undefined;
+        return { index, relativeFile, hash };
+      }));
 
-      if (!file || !relativeFile) {
-        continue;
+      for (const result of batch) {
+        throwIfIndexCancelled(options.signal);
+        if (result.status === "rejected") throw result.reason;
+        if (!result.value) continue;
+        const { index, relativeFile, hash } = result.value;
+        if (hash !== undefined) fileHashes.set(relativeFile, hash);
+        reporter.setProgress(index + 1, files.length);
       }
-
-      const shouldHash = shouldHashAll || candidateHint?.has(relativeFile) === true;
-
-      if (shouldHash) {
-        fileHashes.set(relativeFile, createFileHash(await fs.readFile(file, "utf8")));
-      }
-
-      reporter.setProgress(index + 1, files.length);
     }
   };
 
@@ -263,6 +273,7 @@ export async function detectFilesystemChanges(
 
   return {
     changeDetection: options.changeDetection ?? "filesystem",
+    scan,
     files,
     relativeFiles,
     candidateFiles: Array.from(candidateFiles).sort(),

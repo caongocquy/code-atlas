@@ -29,7 +29,8 @@ import {
 import {
   repositoryRelativePath,
   resolveRepositoryExcludes,
-  scanRepo,
+  scanRepository,
+  type RepositoryScanSummary,
   type RepositoryExcludeResolution,
 } from "./repository-files.js";
 import { detectChangeDetectionMode } from "../indexing/change-detector.js";
@@ -50,6 +51,7 @@ export type RepositoryStatus = {
   changeDetection: "git" | "filesystem";
   indexState: "current" | "stale" | "not_indexed";
   excludes: { stacks: string[]; summary: string };
+  scan: RepositoryScanSummary;
   repository: {
     path: string;
     repoId: string;
@@ -131,6 +133,7 @@ async function providerAvailable(
 async function emptyStatus(
   repoPath: string,
   sourceFiles: number,
+  scan: RepositoryScanSummary,
   changeDetection: RepositoryStatus["changeDetection"],
   excludes: RepositoryExcludeResolution,
   providers: RepositoryStatusProviders,
@@ -146,6 +149,7 @@ async function emptyStatus(
     changeDetection,
     indexState: "not_indexed",
     excludes: { stacks: excludes.stacks, summary: excludes.summary },
+    scan,
     repository: { path: repoPath, repoId, sourceFiles },
     capabilities: {
       languages: getSupportedLanguages(),
@@ -414,11 +418,11 @@ export async function getRepositoryStatus(
 ): Promise<RepositoryStatus> {
   const repoPath = canonicalRepositoryPath(path.resolve(inputPath));
   const excludes = await resolveRepositoryExcludes(repoPath);
-  const files = await scanRepo(repoPath, excludes);
+  const { files, ...scan } = await scanRepository(repoPath, excludes);
   const current = await currentHashes(repoPath, files);
   const hashes = current.all;
   const graphHashes = new Map(current.all);
-  for (const file of await scanModuleConfigFiles(repoPath)) {
+  for (const file of await scanModuleConfigFiles(repoPath, excludes)) {
     graphHashes.set(file, createFileHash(await fs.readFile(path.join(repoPath, file), "utf8")));
   }
   const changeDetection = await detectChangeDetectionMode(repoPath);
@@ -428,7 +432,7 @@ export async function getRepositoryStatus(
     try {
       await fs.access(databasePath);
     } catch {
-      return emptyStatus(repoPath, files.length, changeDetection, excludes, providers, semanticConfig);
+      return emptyStatus(repoPath, files.length, scan, changeDetection, excludes, providers, semanticConfig);
     }
   }
   const store = new AtlasStore(databasePath, options);
@@ -437,7 +441,7 @@ export async function getRepositoryStatus(
     : store.ensureRepository(getRepositoryIdentity(repoPath));
   if (!repository) {
     store.close();
-    return emptyStatus(repoPath, files.length, changeDetection, excludes, providers, semanticConfig);
+    return emptyStatus(repoPath, files.length, scan, changeDetection, excludes, providers, semanticConfig);
   }
   const repoId = repository.id;
   let configuredProviders: Awaited<ReturnType<typeof createConfiguredProviders>> | undefined;
@@ -497,6 +501,7 @@ export async function getRepositoryStatus(
           ? "stale"
           : "not_indexed",
       excludes: { stacks: excludes.stacks, summary: excludes.summary },
+      scan,
       repository: {
         path: repoPath,
         repoId,
@@ -508,7 +513,7 @@ export async function getRepositoryStatus(
       framework: summarizeFrameworkCoverage(frameworkSnapshot, frameworkVersion, reliability, { capability: "framework_repository" }),
     };
   } finally {
-    closeConfiguredProviders(configuredProviders);
+    await closeConfiguredProviders(configuredProviders);
     store.close();
   }
 }

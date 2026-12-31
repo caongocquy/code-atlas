@@ -1,0 +1,186 @@
+name: CA-01 v1.11.0 exact unified target qualification (non-release)
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  CODE_ATLAS_EVAL_OFFLINE: '1'
+
+jobs:
+  preflight:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.3'
+      - name: Require exact proposed target and control-only delta
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_REF: ${{ github.ref }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(node scripts/ca01-v111-qualification.mjs route "$EVENT_NAME" "$EVENT_BASE" "$EVENT_REF")" = v111
+          node --test test/ca01-v111-qualification.test.mjs
+
+  qualify:
+    name: v1.11.0 ${{ matrix.target.platform }}-${{ matrix.target.arch }} Node ${{ matrix.node }}
+    needs: preflight
+    runs-on: ${{ matrix.target.runner }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - runner: macos-15
+            platform: darwin
+            arch: arm64
+          - runner: macos-15-intel
+            platform: darwin
+            arch: x64
+          - runner: ubuntu-22.04
+            platform: linux
+            arch: x64
+          - runner: windows-2022
+            platform: win32
+            arch: x64
+        node: ['22.23.3', '24.21.0']
+    steps:
+      - name: Preserve committed fixture bytes before checkout
+        shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: control
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ca789d685584341c8d78074b00c5daf810a09619
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 9b21ce41edbfb0da601ceb9124d47c9da5704ced
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Obtain immutable published parser payload for both roles
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .evidence
+          curl --retry 2 --fail --silent --show-error --location 'https://registry.npmjs.org/@showdar2112/code-atlas/-/code-atlas-1.10.1.tgz' -o published.tgz
+          node -e 'const fs=require("node:fs"),crypto=require("node:crypto"),assert=require("node:assert/strict");assert.equal(crypto.createHash("sha256").update(fs.readFileSync("published.tgz")).digest("hex"),"90c3193ac3d798aa7aa005730911131c69d1506e670275421180d06cb0ba2270")'
+          for role in baseline candidate; do
+            mkdir -p "$role/vendor"
+            tar -xzf published.tgz --strip-components=2 -C "$role/vendor" package/vendor/parsers
+          done
+          node control/scripts/ca01-v111-qualification.mjs verify \
+            "$(node -p 'require("node:path").resolve("baseline")')" \
+            "$(node -p 'require("node:path").resolve("candidate")')" \
+            "$(node -p 'require("node:path").resolve(".evidence")')"
+      - name: Install frozen dependencies and build both exact sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack prepare pnpm@11.22.0 --activate
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            pnpm config set --location=global packageImportMethod copy
+            test "$(pnpm config get packageImportMethod)" = "copy"
+          fi
+          install_locked() {
+            local attempt
+            for attempt in 1 2 3; do
+              if pnpm install --frozen-lockfile; then return 0; fi
+              if [[ "$attempt" -eq 3 ]]; then return 1; fi
+              sleep "$((attempt * 10))"
+            done
+          }
+          for role in baseline candidate; do
+            (cd "$role" && install_locked && pnpm build && pnpm exec tsc --noEmit && pnpm lint)
+          done
+      - name: Capture both exact full suites using frozen recorder
+        id: suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          output_root="$(node -p 'require("node:path").resolve(".evidence")')"
+          for role in baseline candidate; do
+            (
+              cd "$role"
+              mkdir -p node_modules/.bin
+              chmod +x dist/cli.js
+              if [[ "$RUNNER_OS" == "Windows" ]]; then
+                printf '%s\r\n' '@echo off' 'node "%~dp0..\..\dist\cli.js" %*' > node_modules/.bin/code-atlas.cmd
+                export CODE_ATLAS_CLI="$(node -p 'require("node:path").resolve("node_modules/.bin/code-atlas.cmd")')"
+              else
+                ln -sf "$PWD/dist/cli.js" node_modules/.bin/code-atlas
+                export CODE_ATLAS_CLI="$(node -p 'require("node:path").resolve("node_modules/.bin/code-atlas")')"
+              fi
+              export PATH="$PWD/node_modules/.bin:$PATH"
+              node scripts/run-ca01-suite.mjs "$output_root/$role"
+            )
+          done
+      - name: Preserve raw comparator and require reviewed exact identity migration
+        if: ${{ always() && !cancelled() && steps.suites.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="$(node -p 'require("node:path").resolve("baseline")')"
+          candidate="$(node -p 'require("node:path").resolve("candidate")')"
+          evidence="$(node -p 'require("node:path").resolve(".evidence")')"
+          temp="$(node -p 'require("node:os").tmpdir()')"
+          raw_status=0
+          node baseline/scripts/compare-ca01-tests.mjs "$evidence/baseline" "$evidence/candidate" "$evidence/comparison.json" "$base" "$candidate" "$temp" || raw_status=$?
+          printf '%s\n' "$raw_status" > .evidence/raw-comparator.exit
+          test -s .evidence/comparison.json
+          node control/scripts/ca01-v111-qualification.mjs compare "$base" "$candidate" "$evidence" 'v${{ matrix.node }}' '${{ matrix.target.platform }}' '${{ matrix.target.arch }}'
+      - name: Pack and validate actual candidate advanced and compact MCP contracts
+        if: ${{ always() && !cancelled() && steps.suites.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p consumer
+          package_name=$(cd candidate && npm pack --silent | tail -n 1)
+          test -n "$package_name"
+          package="$(node -p 'require("node:path").resolve("candidate", process.argv[1])' "$package_name")"
+          test -f "$package"
+          node -e 'const fs=require("node:fs"),crypto=require("node:crypto");console.log(crypto.createHash("sha256").update(fs.readFileSync(process.argv[1])).digest("hex"))' "$package" > .evidence/packed-candidate.sha256
+          printf '{"name":"ca01-v111-consumer","private":true}\n' > consumer/package.json
+          npm install --prefix consumer --ignore-scripts --no-audit --no-fund "$package" > .evidence/consumer-install.log 2>&1
+          node candidate/scripts/ca01-packed-mcp-smoke.mjs consumer .evidence/packed-mcp-advanced.json
+          node control/scripts/ca01-v111-packed-compact.mjs consumer .evidence/packed-mcp-compact.json
+      - name: Record independent status without release authorization
+        if: always()
+        shell: bash
+        run: |
+          echo 'Exact v1.11.0 proposed target only. Historical CA-01 unchanged. Release authorization: false.' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca01-v111-${{ matrix.target.platform }}-${{ matrix.target.arch }}-node${{ matrix.node }}
+          path: .evidence/
+          if-no-files-found: error
+          include-hidden-files: true
+
+  summary:
+    needs: qualify
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Record successful proposed-target cells independently
+        run: echo 'All eight exact target cells qualified. Historical CA-01 unchanged; no merge or release authorization.' >> "$GITHUB_STEP_SUMMARY"

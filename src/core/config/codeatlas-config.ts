@@ -1,3 +1,5 @@
+import path from "node:path";
+
 export type NextApplicationRoot = { path: string; packageJson: string };
 
 export type CodeAtlasRepositoryConfig = {
@@ -6,11 +8,12 @@ export type CodeAtlasRepositoryConfig = {
   gate?: Record<string, unknown>;
   semantic?: SemanticConfig;
   excludes?: string[];
+  maxSourceFileBytes?: number;
   framework?: { next: { applicationRoots: NextApplicationRoot[] } };
 };
 
 export type SemanticProviderConfig =
-  | { type: "builtin-local"; model?: string; revision?: string; dimensions?: number }
+  | { type: "builtin-local"; model?: string; revision?: string; dimensions?: number; backend?: "rust-ort"; precision?: "fp32" | "q8"; runnerPath?: string }
   | { type: "openai-compatible"; baseUrl: string; model: string; apiKeyEnv?: string; dimensions?: number };
 
 export type SemanticConfig = {
@@ -52,19 +55,50 @@ function normalizeBaseUrl(value: unknown): string {
   return url.toString().replace(/\/+$/, "");
 }
 
+/** Require an explicitly local, fully qualified native executable path. */
+export function isAbsoluteNativeRunnerPath(value: string): boolean {
+  if (value.includes("\0") || !path.isAbsolute(value)) return false;
+  return process.platform !== "win32" || /^[a-z]:[\\/]/i.test(value);
+}
+
 export function parseSemanticProviderConfig(raw: unknown): SemanticProviderConfig {
   const provider = object(raw, "semantic.provider");
   if (provider.type === "builtin-local") {
-    for (const key of Object.keys(provider)) if (!["type", "model", "revision", "dimensions"].includes(key)) throw new Error(`semantic.provider.${key} is not supported.`);
+    for (const key of Object.keys(provider)) if (!["type", "model", "revision", "dimensions", "backend", "precision", "runnerPath"].includes(key)) throw new Error(`semantic.provider.${key} is not supported.`);
     const dimensions = provider.dimensions;
     if (dimensions !== undefined && (!Number.isSafeInteger(dimensions) || Number(dimensions) <= 0)) {
       throw new Error("semantic.provider.dimensions must be a positive integer.");
     }
+    const backend = provider.backend;
+    if (backend !== undefined && backend !== "rust-ort") throw new Error("semantic.provider.backend must be rust-ort when specified.");
+    const precision = provider.precision;
+    if (precision !== undefined && (precision !== "q8" && (precision !== "fp32" || backend !== "rust-ort"))) {
+      throw new Error("semantic.provider.precision must be q8, or fp32 with rust-ort.");
+    }
+    const runnerPath = provider.runnerPath;
+    if (runnerPath !== undefined && (backend !== "rust-ort" || typeof runnerPath !== "string" || !isAbsoluteNativeRunnerPath(runnerPath))) {
+      throw new Error("semantic.provider.runnerPath requires rust-ort and an absolute local path.");
+    }
+    if (backend === "rust-ort" && (provider.model !== "Xenova/all-MiniLM-L6-v2"
+      || provider.revision !== "751bff37182d3f1213fa05d7196b954e230abad9" || provider.dimensions !== 384)) {
+      throw new Error("The experimental native backend requires the pinned MiniLM model, revision and 384 dimensions.");
+    }
+    if (precision === "q8" && backend === undefined && (
+      (provider.model !== undefined && provider.model !== "Xenova/all-MiniLM-L6-v2")
+      || (provider.revision !== undefined && provider.revision !== "751bff37182d3f1213fa05d7196b954e230abad9")
+      || (provider.dimensions !== undefined && provider.dimensions !== 384))) {
+      throw new Error("q8 requires the pinned MiniLM model, revision and 384 dimensions.");
+    }
     return {
       type: "builtin-local",
-      ...(provider.model === undefined ? {} : { model: modelId(provider.model, "semantic.provider.model") }),
-      ...(provider.revision === undefined ? {} : { revision: nonEmptyString(provider.revision, "semantic.provider.revision") }),
-      ...(dimensions === undefined ? {} : { dimensions: dimensions as number }),
+      ...(backend ? { backend } : {}),
+      ...(precision ? { precision } : {}),
+      ...(typeof runnerPath === "string" ? { runnerPath } : {}),
+      ...(precision === "q8" && backend === undefined ? { model: "Xenova/all-MiniLM-L6-v2", revision: "751bff37182d3f1213fa05d7196b954e230abad9", dimensions: 384 } : {
+        ...(provider.model === undefined ? {} : { model: modelId(provider.model, "semantic.provider.model") }),
+        ...(provider.revision === undefined ? {} : { revision: nonEmptyString(provider.revision, "semantic.provider.revision") }),
+        ...(dimensions === undefined ? {} : { dimensions: dimensions as number }),
+      }),
     };
   }
   if (provider.type === "openai-compatible") {
@@ -136,7 +170,7 @@ function parseFrameworkConfig(raw: unknown): CodeAtlasRepositoryConfig["framewor
 export function parseCodeAtlasRepositoryConfig(raw: unknown): CodeAtlasRepositoryConfig {
   const root = object(raw, "codeatlas.config.json");
   for (const key of Object.keys(root)) {
-    if (!["version", "architecture", "gate", "semantic", "excludes", "framework"].includes(key)) {
+    if (!["version", "architecture", "gate", "semantic", "excludes", "framework", "maxSourceFileBytes"].includes(key)) {
       throw new Error(`codeatlas.config.json.${key} is not supported.`);
     }
   }
@@ -147,8 +181,13 @@ export function parseCodeAtlasRepositoryConfig(raw: unknown): CodeAtlasRepositor
   ))) {
     throw new Error("codeatlas.config.json.excludes must contain repository-relative ignore patterns.");
   }
+  const maxSourceFileBytes = root.maxSourceFileBytes;
+  if (maxSourceFileBytes !== undefined && (!Number.isSafeInteger(maxSourceFileBytes) || Number(maxSourceFileBytes) <= 0)) {
+    throw new Error("codeatlas.config.json.maxSourceFileBytes must be a positive integer (bytes).");
+  }
   return {
     version: 1,
+    ...(maxSourceFileBytes === undefined ? {} : { maxSourceFileBytes: maxSourceFileBytes as number }),
     ...(root.architecture === undefined ? {} : { architecture: object(root.architecture, "architecture") }),
     ...(root.gate === undefined ? {} : { gate: object(root.gate, "gate") }),
     ...(root.semantic === undefined ? {} : { semantic: parseSemanticConfig(root.semantic) }),

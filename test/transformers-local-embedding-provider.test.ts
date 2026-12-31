@@ -122,3 +122,41 @@ test("managed local availability is offline and requires a committed model manif
     await rm(runtimeDirectory, { recursive: true, force: true });
   }
 });
+
+test("explicit q8 requires the pinned MiniLM identity and never reuses an FP32 marker", async () => {
+  const runtimeDirectory = await mkdtemp(path.join(os.tmpdir(), "code-atlas-q8-"));
+  const config = { type: "builtin-local" as const, model: "Xenova/all-MiniLM-L6-v2", revision: "751bff37182d3f1213fa05d7196b954e230abad9", dimensions: 384 };
+  try {
+    await markManagedModelInstalled(runtimeDirectory, config);
+    const fp32 = createTransformersLocalEmbeddingProvider(config, { runtimeDirectory });
+    const q8 = createTransformersLocalEmbeddingProvider({ ...config, precision: "q8" }, { runtimeDirectory });
+    assert.equal(await fp32.isAvailable(), true);
+    assert.equal(await q8.isAvailable(), false);
+    assert.notEqual(q8.version, fp32.version);
+    assert.match(q8.version, /q8.*batch32/);
+    assert.equal(q8.required, true);
+    await assert.rejects(q8.embedBatch(["test"]), /q8|asset|pinned/i);
+    assert.throws(() => createTransformersLocalEmbeddingProvider({ ...config, revision: "main", precision: "q8" }), /pinned/i);
+    assert.throws(() => createTransformersLocalEmbeddingProvider({ ...config, model: "example/model", precision: "q8" }), /pinned/i);
+  } finally { await rm(runtimeDirectory, { recursive: true, force: true }); }
+});
+
+test("q8 remote setup will not load an existing invalid model asset", async () => {
+  const { mkdir, writeFile } = await import("node:fs/promises");
+  const { createHash } = await import("node:crypto");
+  const runtimeDirectory = await mkdtemp(path.join(os.tmpdir(), "code-atlas-q8-invalid-"));
+  const config = { type: "builtin-local" as const, model: "Xenova/all-MiniLM-L6-v2", revision: "751bff37182d3f1213fa05d7196b954e230abad9", dimensions: 384, precision: "q8" as const };
+  const key = createHash("sha256").update(`${config.model}\n${config.revision}`).digest("hex").slice(0, 24);
+  const model = path.join(runtimeDirectory, "models", key, config.model, config.revision, "onnx");
+  let loads = 0;
+  try {
+    await mkdir(model, { recursive: true });
+    await writeFile(path.join(model, "model_quantized.onnx"), "invalid cached weights");
+    const provider = createTransformersLocalEmbeddingProvider(config, { runtimeDirectory, allowRemoteModels: true, loader: async () => {
+      loads++;
+      return async () => ({ tolist: () => [[1]] });
+    } });
+    await assert.rejects(provider.embedBatch(["test"]), /q8|asset|pinned/i);
+    assert.equal(loads, 0, "Existing invalid weights must never reach the model loader, even with other assets absent");
+  } finally { await rm(runtimeDirectory, { recursive: true, force: true }); }
+});

@@ -19,12 +19,9 @@ export function applyNoColorPrecedence(env: NodeJS.ProcessEnv = process.env): vo
 }
 
 const PIXEL_WORDMARK = [
-  "██████╗ ██████╗ ██████╗ ███████╗ █████╗ ████████╗██╗      █████╗ ███████╗",
-  "██╔════╝██╔═══██╗██╔══██╗██╔════╝██╔══██╗╚══██╔══╝██║     ██╔══██╗██╔════╝",
-  "██║     ██║   ██║██║  ██║█████╗  ███████║   ██║   ██║     ███████║███████╗",
-  "██║     ██║   ██║██║  ██║██╔══╝  ██╔══██║   ██║   ██║     ██╔══██║╚════██║",
-  "╚██████╗╚██████╔╝██████╔╝███████╗██║  ██║   ██║   ███████╗██║  ██║███████║",
-  " ╚═════╝ ╚═════╝ ╚═════╝ ╚══════╝╚═╝  ╚═╝   ╚═╝   ╚══════╝╚═╝  ╚═╝╚══════╝",
+  ["▄▀▀▀  ▄▀▀▀▄ █▀▀▀▄ █▀▀▀▀", "▄▀▀▀▄ ▀▀█▀▀ █     ▄▀▀▀▄ ▄▀▀▀▀"],
+  ["█     █   █ █   █ █▀▀▀ ", "█▀▀▀█   █   █     █▀▀▀█  ▀▀▀▄"],
+  [" ▀▀▀   ▀▀▀  ▀▀▀▀  ▀▀▀▀▀", "▀   ▀   ▀   ▀▀▀▀▀ ▀   ▀ ▀▀▀▀"],
 ] as const;
 
 export function getTerminalCapabilities(
@@ -77,11 +74,18 @@ export function renderBrandHeader(
 ): string {
   if (!capabilities.interactive) return "";
   const width = capabilities.columns ?? 80;
-  if (width < 60) return `\n${renderHeader("CODEATLAS", undefined, capabilities)}`;
-  if (width < 80) return `\n${renderHeader("CODEATLAS", subtitle, capabilities)}`;
-
   const pc = colors(capabilities);
-  return `\n${[pc.bold(pc.cyan(PIXEL_WORDMARK.join("\n"))), pc.gray(subtitle)].join("\n")}`;
+  // Clack adds a three-column prefix before each header line.
+  if (width < 15) return `\n${renderHeader("CodeAtlas", undefined, capabilities)}`;
+  if (width < 60) {
+    const lines = [`${pc.cyan("◈")} ${pc.bold("CodeAtlas")}`];
+    if (subtitle && subtitle.length + 5 <= width) lines.push(pc.gray(`  ${subtitle}`));
+    return `\n${lines.join("\n")}`;
+  }
+
+  const lines = PIXEL_WORDMARK.map(([code, atlas]) => `${pc.cyan(code)}  ${atlas}`);
+  if (subtitle && subtitle.length + 3 <= width) lines.push(pc.gray(subtitle));
+  return `\n${lines.join("\n")}`;
 }
 
 export function renderSection(
@@ -111,9 +115,9 @@ export function renderStatusLine(
   detail?: string,
   capabilities: TerminalCapabilities = getTerminalCapabilities(),
 ): string {
-  const marker = state === "ready" || state === "success" ? "✓"
+  const marker = state === "ready" || state === "success" || state === "connected" ? "✓"
     : state === "error" || state === "failed" ? "✗"
-      : ["not_configured", "not_indexed", "disabled"].includes(state) ? "○" : "!";
+      : ["not_configured", "not_indexed", "disabled", "disconnected"].includes(state) ? "○" : "!";
   const markerColor = marker === "✓" ? colors(capabilities).green : marker === "✗" ? colors(capabilities).red : marker === "!" ? colors(capabilities).yellow : colors(capabilities).gray;
   return `${colors(capabilities).gray(label)}  ${markerColor(marker)} ${state}${detail ? `  ${colors(capabilities).gray(detail)}` : ""}`;
 }

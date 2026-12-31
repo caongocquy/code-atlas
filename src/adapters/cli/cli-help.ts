@@ -130,6 +130,7 @@ const details: Record<string, string[]> = {
     "Setup options:",
     "  --provider <builtin-local|openai-compatible>  Select a provider (prompted in a terminal if omitted)",
     "  --model <id>                                  Hugging Face model or OpenAI-compatible model",
+    "  --precision q8                               Explicit pinned MiniLM INT8 weights (builtin-local only)",
     "  --revision <ref>                              Hugging Face branch, tag, or commit",
     "  --base-url <url>                              OpenAI-compatible endpoint",
     "  --api-key-env <name>                          Read an API key from this environment variable",
@@ -345,7 +346,8 @@ const details: Record<string, string[]> = {
   mcp: [
     "Usage: code-atlas mcp",
     "",
-    "Start the CodeAtlas MCP server over stdio.",
+    "Start the CodeAtlas MCP server over stdio (six everyday tools by default).",
+    "Set CODE_ATLAS_MCP_MODE=advanced in the server environment for all 41 tools.",
   ],
   serve: [
     "Usage: code-atlas serve [path]",

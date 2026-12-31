@@ -1,6 +1,5 @@
 import { log, spinner, type Task } from "@clack/prompts";
-import { clearScreenDown, cursorTo, moveCursor } from "node:readline";
-import { stripVTControlCharacters } from "node:util";
+import { Worker } from "node:worker_threads";
 
 import {
   formatProgress,
@@ -62,50 +61,45 @@ export function createProgressTask(
 // Index commands need terminal-generated SIGINT and cooperative cleanup instead.
 async function runCancellableTerminalTask(task: Task): Promise<void> {
   const output = process.stdout;
-  let rows = 0;
-  const clear = () => {
-    if (rows === 0) return;
-    cursorTo(output, 0);
-    if (rows > 1) moveCursor(output, 0, 1 - rows);
-    clearScreenDown(output);
-    rows = 0;
-  };
-  const render = (message: string) => {
-    clear();
-    output.write(message);
-    const columns = Math.max(1, output.columns ?? 80);
-    rows = stripVTControlCharacters(message).split(/\r?\n/)
-      .reduce((count, line) => count + Math.max(1, Math.ceil(line.length / columns)), 0);
-  };
-  let currentMessage = task.title;
-  let updatedAt = performance.now();
-  let displayedSeconds = 0;
+  const columns = () => Math.max(1, output.columns ?? 80);
+  let worker: Worker | undefined;
+  let exited: Promise<void> = Promise.resolve();
+  let active = false;
+  // The indexer can block the JS event loop (framework analysis, SQLite
+  // transactions, native parsing). Keep terminal rendering independent from it.
+  // Never put stdin into raw mode or change the engine's cancellation semantics.
+  try {
+    worker = new Worker(new URL(import.meta.url.endsWith(".ts") ? "./cli-spinner-worker.ts" : "./cli-spinner-worker.js", import.meta.url), {
+      execArgv: [],
+      workerData: { title: task.title, columns: columns(), fd: output.fd },
+    });
+    const renderer = worker;
+    exited = new Promise<void>(resolve => renderer.once("exit", () => { active = false; resolve(); }));
+    active = await new Promise<boolean>(resolve => {
+      renderer.once("message", () => resolve(true));
+      renderer.on("error", () => { active = false; resolve(false); });
+      renderer.once("exit", () => resolve(false));
+    });
+  } catch {
+    // A terminal renderer failure must not prevent indexing.
+  }
+
   const update = (message: string) => {
-    currentMessage = message;
-    updatedAt = performance.now();
-    displayedSeconds = 0;
-    render(message);
+    if (active) worker?.postMessage({ text: message, columns: columns() });
+    else log.message(message);
   };
-  update(task.title);
-  // The cooperative renderer avoids raw stdin; refresh indeterminate work
-  // without changing real counts or pretending that atomic writes have a percentage.
-  const heartbeat = setInterval(() => {
-    const seconds = Math.floor((performance.now() - updatedAt) / 1000);
-    if (seconds <= displayedSeconds) return;
-    displayedSeconds = seconds;
-    render(`${currentMessage} — ${seconds}s elapsed`);
-  }, 250);
-  heartbeat.unref();
+  const stop = async () => {
+    if (active) worker?.postMessage("stop");
+    await exited;
+  };
   try {
     const result = await task.task(update);
-    clear();
+    await stop();
     log.success(typeof result === "string" ? result : task.title);
   } catch (error) {
-    clear();
+    await stop();
     if (!(error instanceof IndexCancelledError)) log.error(error instanceof Error ? error.message : String(error));
     throw error;
-  } finally {
-    clearInterval(heartbeat);
   }
 }
 

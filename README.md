@@ -33,6 +33,11 @@ an interactive terminal.
 
 ![Actual CodeAtlas init output](docs/assets/readme/cli-init.svg)
 
+The terminal examples on this page are rendered from actual CLI output
+captured on macOS ARM64 in a small, isolated TypeScript demo repository.
+The graph and change-intelligence examples do not configure semantic search;
+the INT8 example below uses a separate small repository.
+
 The normal onboarding path needs no model runtime. To bootstrap without indexing
 and build the indexes later, use the advanced opt-out:
 
@@ -70,6 +75,127 @@ code-atlas connect --all
 code-atlas disconnect codex
 code-atlas disconnect --all
 ```
+
+## Source scanning
+
+By default CodeAtlas indexes supported source files and Markdown up to 512 KiB
+(524288 bytes), inclusive. Larger files are skipped before reading their source.
+Root and nested `.gitignore` rules apply to files in their respective directories,
+including files already tracked by Git; negation cannot reopen a pruned parent.
+CodeAtlas also keeps its hard safety exclusions and does not follow symlinks or
+descend into nested Git repositories.
+
+To change the source limit for one repository, add a positive integer in bytes to
+its root `codeatlas.config.json` (e.g. 2097152 for 2 MiB):
+
+```json
+{
+  "version": 1,
+  "maxSourceFileBytes": 2097152
+}
+```
+
+Run `code-atlas status` to see the limit and number of skipped files, or
+`code-atlas status --json` for the relative paths and byte sizes. Index and sync
+report the same skipped files; run `code-atlas sync` after changing the limit
+or ignore rules to add/remove affected index entries. A current index covers
+eligible files, not the skipped files. Framework/module configuration discovery
+has its own validation and size limits; the source limit does not relax those
+limits. A file used as configuration can still be acquired as configuration even
+when it is excluded from source indexing by size.
+
+## Optional built-in INT8 semantic search
+
+The default local provider is unchanged. To opt in to the pinned MiniLM INT8
+weights without installing Rust, run:
+
+```bash
+code-atlas semantic setup --provider builtin-local --precision q8
+code-atlas sync
+```
+
+This provisions and probes the pinned model, then sync rebuilds semantic vectors
+for the new precision rather than mixing incompatible indexes. Setup without
+`--precision` followed by sync switches back to the default provider. q8 uses a
+separate model-ready marker, a pinned batch policy and verified assets; semantic
+upgrade is intentionally disabled while q8 is selected.
+
+![Actual CodeAtlas INT8 semantic status output](docs/assets/readme/cli-semantic-q8.svg)
+
+## Experimental native embedding worker (developer only)
+
+The default semantic provider remains Transformers.js + ONNX Runtime. An
+experimental **macOS arm64 / Windows x64 / Linux x64** native worker can be built from source
+without changing existing installs or requiring Rust for normal CodeAtlas usage.
+It currently supports only the pinned `Xenova/all-MiniLM-L6-v2` model below,
+with FP32 or explicitly selected INT8 (q8) weights.
+
+After provisioning the pinned model with normal `code-atlas semantic setup`,
+build the worker using an existing Rust toolchain:
+
+```bash
+cd native/embedding-worker
+cargo build --release --locked
+export CODEATLAS_NATIVE_EMBEDDING_RUNNER="$PWD/target/release/codeatlas-native-embedding-worker"
+export CODEATLAS_NATIVE_EMBEDDING_RUNNER_SHA256="$(shasum -a 256 "$CODEATLAS_NATIVE_EMBEDDING_RUNNER" | cut -d' ' -f1)"
+```
+
+On Windows PowerShell, with an existing working Rust toolchain:
+
+```powershell
+cd native/embedding-worker
+cargo build --release --locked
+$env:CODEATLAS_NATIVE_EMBEDDING_RUNNER = (Resolve-Path target/release/codeatlas-native-embedding-worker.exe).Path
+$env:CODEATLAS_NATIVE_EMBEDDING_RUNNER_SHA256 = (Get-FileHash $env:CODEATLAS_NATIVE_EMBEDDING_RUNNER -Algorithm SHA256).Hash.ToLowerInvariant()
+```
+
+Only set these environment variables for a worker you have deliberately built and
+trust. Repository configuration cannot select another executable; an optional
+absolute `runnerPath` must match the environment-approved runner. The worker
+uses the exact pinned ONNX Runtime library already installed with CodeAtlas and
+verifies the hashes of the runner, model and tokenizer assets before use, with
+no remote download by the native provider.
+
+Set the repository semantic configuration manually:
+
+```json
+{
+  "version": 1,
+  "semantic": {
+    "enabled": true,
+    "provider": {
+      "type": "builtin-local",
+      "backend": "rust-ort",
+      "precision": "fp32",
+      "model": "Xenova/all-MiniLM-L6-v2",
+      "revision": "751bff37182d3f1213fa05d7196b954e230abad9",
+      "dimensions": 384
+    }
+  }
+}
+```
+
+Run `code-atlas semantic test`, then `code-atlas sync`. The backend has a
+distinct provider identity (backend, precision, batch size and verified asset
+hashes), so sync rebuilds semantic vectors instead of mixing
+them with existing embeddings. A missing or invalid worker fails closed; there
+is no automatic fallback to Transformers.js. Remove the backend, precision and runnerPath
+fields and sync to switch back to the default provider. Native setup and
+upgrade commands are not supported by this experiment.
+
+For native INT8, first provision the pinned quantized model with the built-in
+`code-atlas semantic setup --provider builtin-local --precision q8` command,
+then select `"backend": "rust-ort"` and `"precision": "q8"` as above. The
+managed cache includes `onnx/model_quantized.onnx` from the pinned revision;
+expected SHA-256 is
+`afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1`.
+The native provider verifies it before running and does not download anything.
+FP32 remains the default; q8 is explicit because retrieval rankings can change.
+
+Native binaries are **not shipped in npm or portable releases**. No Linux ARM64 or
+Intel Mac support is claimed. A later release would need immutable reviewed
+per-platform binaries, ABI/hash and parity tests, distribution and signing
+verification, without requiring manual build steps.
 
 ## Optional Next.js application roots
 
@@ -287,7 +413,8 @@ CodeAtlas currently supports nine first-class integrations:
 Antigravity uses the [documented MCP configuration](https://antigravity.google/docs/mcp/):
 user scope by default (`~/.gemini/config/mcp_config.json`), or
 `--scope project` (`.agents/mcp_config.json`). Automatic detection uses the
-`agy` executable on PATH; use explicit connect if it is not on PATH.
+`agy` executable on PATH or an existing valid Antigravity MCP config. If neither
+is available, use explicit `code-atlas connect agy`. Check with `code-atlas integrations agy`.
 
 Use the registry-driven selector for a terminal workflow:
 
@@ -343,7 +470,66 @@ shell PATH. It can be pasted into any compatible stdio MCP client.
 ## MCP tools
 
 Start CodeAtlas as an MCP server with `code-atlas mcp`, or let a configured agent
-start the persisted stdio launcher.
+start the persisted stdio launcher. **Compact is the default:** only six tools
+are advertised to the agent, so the host spends fewer context tokens on tool
+schemas.
+
+| Everyday task | Default tool |
+| --- | --- |
+| Check index freshness | `repository_status` |
+| Find relevant code | `search_code` |
+| Inspect a known symbol or file | `get_symbol` |
+| Assemble bounded task evidence | `compile_task_context` |
+| Assess structural blast radius | `impact` |
+| Review Git changes | `inspect_change` |
+
+Use the normal file reader on paths returned by these tools. Use the CLI for
+index maintenance (`code-atlas index`, `code-atlas sync`) and specialized change
+analysis (`code-atlas affected-tests`, `code-atlas explain-incomplete`,
+`code-atlas graph-delta`, `code-atlas architecture-drift`, `code-atlas change-gate`).
+The server's initialize instructions also describe these fallbacks.
+
+### Advanced MCP surface
+
+All 41 original tools remain available, with their original names, inputs and
+responses, when `CODE_ATLAS_MCP_MODE=advanced` is set in the **MCP server's**
+environment. Existing launcher commands and arguments stay the same.
+If you have scripts or agent instructions that refer to advanced tools, opt in
+before restarting the MCP connection; compact mode will not accept hidden tool
+calls. To refresh an older managed AGENTS.md block, run `code-atlas init --no-index`.
+
+For a manual launch:
+
+```sh
+CODE_ATLAS_MCP_MODE=advanced code-atlas mcp
+```
+
+PowerShell:
+
+```powershell
+$env:CODE_ATLAS_MCP_MODE = "advanced"
+code-atlas mcp
+```
+
+For a JSON-based host such as Antigravity, Cursor or Claude Code, add the
+following to the existing `code-atlas` server object (retain its installed
+`command` and `args`):
+
+```json
+{
+  "env": { "CODE_ATLAS_MCP_MODE": "advanced" }
+}
+```
+
+For Codex TOML, add `CODE_ATLAS_MCP_MODE = "advanced"` in
+`[mcp_servers.code-atlas.env]`. For OpenCode local MCP server configuration,
+use `"environment": { "CODE_ATLAS_MCP_MODE": "advanced" }` instead.
+Reconnect or restart the host after changing the server environment. Remove
+the variable (or set it to `compact`) to return to the default. A fresh
+`code-atlas connect` may regenerate a managed launch entry, so reapply the
+host's advanced environment setting if needed.
+
+The advanced surface includes the everyday tools above and specialized tools:
 
 | Task | Tool | When to use |
 | --- | --- | --- |
@@ -367,10 +553,11 @@ start the persisted stdio launcher.
 | Trace a path | `trace` | Follow a bounded relationship path |
 | Inspect retrieval | `inspect_retrieval` | Understand search and context stages |
 
-MCP `tools/list` publishes a description and input schema for each tool. The
+MCP `tools/list` publishes a description and input schema for each advertised tool. The
 descriptions guide tool choice: use `search_code` for matching-code lookup,
 `get_symbol` when the symbol is known, `compile_task_context` to assemble bounded
-task evidence, and `context_read` to deliver a selected file. Schemas
+task evidence, and (advanced mode) `context_read` to deliver a selected file within
+a task lifecycle. Schemas
 include field guidance and constraints. Each tool also publishes the standard
 `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint`
 annotations. These are hints for MCP clients, not access controls. Current tool
@@ -405,7 +592,7 @@ Focused and compact omit repeated retrieval stage/context representations.
 `inspect_retrieval` exposes its primary fused ranking as `results` when `stages`
 is omitted; selecting `stages` retains the existing stage field names. Explicit
 source inclusion in compact mode uses prefixes up to 160 UTF-16 units.
-Use `context_read` to deliver source and `get_symbol` to resolve indexed identity.
+Use a direct source read (or advanced `context_read` in a task lifecycle) to deliver source and `get_symbol` to resolve indexed identity.
 
 | `response` option | Contract |
 | --- | --- |

@@ -566,6 +566,10 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
       && previousManifest.versions.reliabilityVersion === RELIABILITY_VERSION
       && previousManifest.versions.scipFingerprint === scipFingerprint
       && previousManifest.versions.scipStatus === scipStatusBeforeRun;
+    if (options.includeSemantic && options.semanticProviders?.embeddingProvider.required &&
+      !(await options.semanticProviders.embeddingProvider.isAvailable() && await options.semanticProviders.vectorStore.isAvailable())) {
+      throw new Error("Explicit semantic provider is unavailable.");
+    }
     const semanticCompatible = !options.includeSemantic || (options.semanticProviders !== undefined
       && activeSemanticEnabled && !semanticFullRebuild && semanticDirtyPaths.size === 0
       && await options.semanticProviders.embeddingProvider.isAvailable()
@@ -597,7 +601,7 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
       recordIndexWork(counters, "scipReused");
       const reused = {
         kind: "published" as const, repositoryId: repoId, generationId: activeGenerationId!, published: true as const,
-        generationReused: true, incrementalPlan: {
+        generationReused: true, scan: changes.scan, incrementalPlan: {
           graph: { mode: "reuse", dirtyPaths: [], reusedPaths: sourcePaths, reasons: [] },
           lexical: { mode: "reuse", dirtyPaths: [], reusedPaths: changes.relativeFiles, reasons: [] },
           semantic: { mode: "reuse", dirtyPaths: [], reusedPaths: activeSemanticEnabled ? sourcePaths : [], reasons: [] },
@@ -1043,6 +1047,7 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
         try {
           const available = await providers.embeddingProvider.isAvailable() && await providers.vectorStore.isAvailable();
           if (!available) {
+            if (providers.embeddingProvider.required) throw new Error("Explicit semantic provider is unavailable.");
             if (activeSemanticEnabled) {
               semanticFailure = "Semantic provider is unavailable while an active semantic capability exists.";
               preserveSemantic();
@@ -1081,6 +1086,7 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
           }
         } catch (error) {
           throwIfIndexCancelled(options.signal);
+          if (providers.embeddingProvider.required) throw error;
           semanticFailure = error instanceof Error ? error.message : String(error);
           if (activeSemanticEnabled) {
             preserveSemantic();
@@ -1219,7 +1225,7 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
         dirtyPaths: [...frameworkAnalyzePaths], reusedPaths: frameworkInvalidation.reusePaths.filter((file) => !frameworkAnalyzePaths.has(file)), reasons: frameworkInvalidation.reasons },
       scip: { rerun: shouldRunScip, fingerprint: scipFingerprint, reasons: shouldRunScip ? ["scip_inputs_or_compatibility_changed"] : [] },
     };
-    const published = { incrementalPlan, kind: "published" as const, repositoryId: repoId, generationId: generation.id, plan, published: true as const, frameworkConfig, ...legacy };
+    const published = { scan: changes.scan, incrementalPlan, kind: "published" as const, repositoryId: repoId, generationId: generation.id, plan, published: true as const, frameworkConfig, ...legacy };
     const finalTimings = phaseTimer.snapshot();
     if (finalTimings) Object.assign(published, { phaseTimingsMs: finalTimings });
     Object.defineProperty(published, "counters", {

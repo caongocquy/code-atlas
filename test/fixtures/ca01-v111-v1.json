@@ -1,0 +1,559 @@
+{
+  "schema": 1,
+  "baseline": "ca789d685584341c8d78074b00c5daf810a09619",
+  "baselineTree": "1e55ed97496bdd0c5942ce1786201983e36ead59",
+  "candidate": "9b21ce41edbfb0da601ceb9124d47c9da5704ced",
+  "candidateTree": "4164bad55048c829158a4497197b34b34ee7823a",
+  "baselineVersion": "1.10.1",
+  "candidateVersion": "1.11.0",
+  "branch": "refs/heads/feat/v111-unified",
+  "tag": "refs/tags/v1.11.0",
+  "sources": [
+    {
+      "file": "test/agy-integration.test.ts",
+      "baselineBlob": "66d3cc5737033478a22f23bb3efaac5ac17c5233",
+      "candidateBlob": "bec31686e626f94173fc9e58d67e8fc31444573e"
+    },
+    {
+      "file": "test/cli-presentation.test.ts",
+      "baselineBlob": "8fd5d4600a4285ca6a4b6c6240c73388dd3c913f",
+      "candidateBlob": "0e46028a5edb7944bcdb441860790a8f0e801b0e"
+    },
+    {
+      "file": "test/cli-ux-cleanup.test.ts",
+      "baselineBlob": "00ce68307219040a906d55a78c695ca19a24a8f1",
+      "candidateBlob": "37c1f4ffb5ff42b031338dc9971b68339e5287b6"
+    },
+    {
+      "file": "test/phase10-mcp.test.ts",
+      "baselineBlob": "06cc7322f861ed89adb0f6b1c2e9c64d38e45d27",
+      "candidateBlob": "2847051b227dbde5f86fa088115c23500dbb80b4"
+    },
+    {
+      "file": "test/phase15e-mcp-inspector.test.ts",
+      "baselineBlob": "d58d897fc7570fb3220df4c1ab3e6bb424ac76a2",
+      "candidateBlob": "0bfeca2717cac1f43382005e3b7566e4f85d21e9"
+    },
+    {
+      "file": "test/phase15e-mcp-metadata.test.ts",
+      "baselineBlob": "2784d03c3cc7b369a7ba449b3ce28e0cebba1014",
+      "candidateBlob": "28d9f4e0725f0c14742e04c2308996ed3ef05001"
+    }
+  ],
+  "moves": [
+    {
+      "before": {
+        "file": "test/agy-integration.test.ts",
+        "line": 1,
+        "column": 2209,
+        "nesting": 0,
+        "name": "Antigravity connect enables managed entry and preserves unrelated options and servers"
+      },
+      "after": {
+        "file": "test/agy-integration.test.ts",
+        "line": 1,
+        "column": 2407,
+        "nesting": 0,
+        "name": "Antigravity connect enables managed entry and preserves unrelated options and servers"
+      }
+    },
+    {
+      "before": {
+        "file": "test/agy-integration.test.ts",
+        "line": 1,
+        "column": 3809,
+        "nesting": 0,
+        "name": "Antigravity repairs a stale installed package launcher"
+      },
+      "after": {
+        "file": "test/agy-integration.test.ts",
+        "line": 1,
+        "column": 4007,
+        "nesting": 0,
+        "name": "Antigravity repairs a stale installed package launcher"
+      }
+    },
+    {
+      "before": {
+        "file": "test/agy-integration.test.ts",
+        "line": 1,
+        "column": 4625,
+        "nesting": 0,
+        "name": "Antigravity refuses malformed and unrelated entries without changing them"
+      },
+      "after": {
+        "file": "test/agy-integration.test.ts",
+        "line": 1,
+        "column": 4823,
+        "nesting": 0,
+        "name": "Antigravity refuses malformed and unrelated entries without changing them"
+      }
+    },
+    {
+      "before": {
+        "file": "test/agy-integration.test.ts",
+        "line": 1,
+        "column": 5633,
+        "nesting": 0,
+        "name": "Antigravity Windows scope paths use the documented user and workspace directories"
+      },
+      "after": {
+        "file": "test/agy-integration.test.ts",
+        "line": 1,
+        "column": 5831,
+        "nesting": 0,
+        "name": "Antigravity Windows scope paths use the documented user and workspace directories"
+      }
+    },
+    {
+      "before": {
+        "file": "test/cli-presentation.test.ts",
+        "line": 1,
+        "column": 4007,
+        "nesting": 0,
+        "name": "brand header skips decorative output outside interactive TTY"
+      },
+      "after": {
+        "file": "test/cli-presentation.test.ts",
+        "line": 1,
+        "column": 4684,
+        "nesting": 0,
+        "name": "brand header skips decorative output outside interactive TTY"
+      }
+    },
+    {
+      "before": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 4438,
+        "nesting": 0,
+        "name": "root and command help display the logo with terminal capabilities"
+      },
+      "after": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 4444,
+        "nesting": 0,
+        "name": "root and command help display the logo with terminal capabilities"
+      }
+    },
+    {
+      "before": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 4799,
+        "nesting": 0,
+        "name": "JSON and quiet reporters remain undecorated in a terminal"
+      },
+      "after": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 4811,
+        "nesting": 0,
+        "name": "JSON and quiet reporters remain undecorated in a terminal"
+      }
+    },
+    {
+      "before": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 5055,
+        "nesting": 0,
+        "name": "JSON help and version output stay undecorated with terminal capabilities"
+      },
+      "after": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 5067,
+        "nesting": 0,
+        "name": "JSON help and version output stay undecorated with terminal capabilities"
+      }
+    },
+    {
+      "before": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 5431,
+        "nesting": 0,
+        "name": "Clack progress tasks forward title, updates, and percentage changes"
+      },
+      "after": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 5461,
+        "nesting": 0,
+        "name": "Clack progress tasks forward title, updates, and percentage changes"
+      }
+    },
+    {
+      "before": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 6935,
+        "nesting": 0,
+        "name": "init indexes once and installs guidance without a refresh pass"
+      },
+      "after": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 6965,
+        "nesting": 0,
+        "name": "init indexes once and installs guidance without a refresh pass"
+      }
+    },
+    {
+      "before": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 7494,
+        "nesting": 0,
+        "name": "TTY progress keeps one final row per phase"
+      },
+      "after": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 7524,
+        "nesting": 0,
+        "name": "TTY progress keeps one final row per phase"
+      }
+    },
+    {
+      "before": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 8480,
+        "nesting": 0,
+        "name": "TTY progress stops its spinner and preserves task failures"
+      },
+      "after": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 8510,
+        "nesting": 0,
+        "name": "TTY progress stops its spinner and preserves task failures"
+      }
+    },
+    {
+      "before": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 9855,
+        "nesting": 0,
+        "name": "CI progress stays plain and reports bounded updates"
+      },
+      "after": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 9885,
+        "nesting": 0,
+        "name": "CI progress stays plain and reports bounded updates"
+      }
+    },
+    {
+      "before": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 10339,
+        "nesting": 0,
+        "name": "init reuses the indexing renderer without nesting progress lists"
+      },
+      "after": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 10369,
+        "nesting": 0,
+        "name": "init reuses the indexing renderer without nesting progress lists"
+      }
+    },
+    {
+      "before": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 10942,
+        "nesting": 0,
+        "name": "non-TTY progress is plain and bounded"
+      },
+      "after": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 10972,
+        "nesting": 0,
+        "name": "non-TTY progress is plain and bounded"
+      }
+    },
+    {
+      "before": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 11360,
+        "nesting": 0,
+        "name": "index and init summaries name real file counts"
+      },
+      "after": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 11390,
+        "nesting": 0,
+        "name": "index and init summaries name real file counts"
+      }
+    },
+    {
+      "before": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 12225,
+        "nesting": 0,
+        "name": "root help is grouped and subcommands stay out of it"
+      },
+      "after": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 12255,
+        "nesting": 0,
+        "name": "root help is grouped and subcommands stay out of it"
+      }
+    },
+    {
+      "before": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 12917,
+        "nesting": 0,
+        "name": "every top-level command exposes command-specific help"
+      },
+      "after": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 12947,
+        "nesting": 0,
+        "name": "every top-level command exposes command-specific help"
+      }
+    },
+    {
+      "before": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 13305,
+        "nesting": 0,
+        "name": "detailed help exposes the real integration flags"
+      },
+      "after": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 13335,
+        "nesting": 0,
+        "name": "detailed help exposes the real integration flags"
+      }
+    },
+    {
+      "before": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 13668,
+        "nesting": 0,
+        "name": "unknown commands remain errors even when help is requested"
+      },
+      "after": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 13698,
+        "nesting": 0,
+        "name": "unknown commands remain errors even when help is requested"
+      }
+    },
+    {
+      "before": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 14066,
+        "nesting": 0,
+        "name": "--help is command-local and does not emit command output"
+      },
+      "after": {
+        "file": "test/cli-ux-cleanup.test.ts",
+        "line": 1,
+        "column": 14096,
+        "nesting": 0,
+        "name": "--help is command-local and does not emit command output"
+      }
+    },
+    {
+      "before": {
+        "file": "test/phase10-mcp.test.ts",
+        "line": 1,
+        "column": 1183,
+        "nesting": 0,
+        "name": "MCP exposes the structured CodeAtlas capability surface"
+      },
+      "after": {
+        "file": "test/phase10-mcp.test.ts",
+        "line": 1,
+        "column": 1193,
+        "nesting": 0,
+        "name": "MCP exposes the structured CodeAtlas capability surface"
+      }
+    },
+    {
+      "before": {
+        "file": "test/phase10-mcp.test.ts",
+        "line": 1,
+        "column": 2206,
+        "nesting": 0,
+        "name": "MCP repository status does not initialize optional providers"
+      },
+      "after": {
+        "file": "test/phase10-mcp.test.ts",
+        "line": 1,
+        "column": 2216,
+        "nesting": 0,
+        "name": "MCP repository status does not initialize optional providers"
+      }
+    },
+    {
+      "before": {
+        "file": "test/phase10-mcp.test.ts",
+        "line": 1,
+        "column": 2890,
+        "nesting": 0,
+        "name": "MCP graph access does not initialize an index while reporting index_required"
+      },
+      "after": {
+        "file": "test/phase10-mcp.test.ts",
+        "line": 1,
+        "column": 2900,
+        "nesting": 0,
+        "name": "MCP graph access does not initialize an index while reporting index_required"
+      }
+    },
+    {
+      "before": {
+        "file": "test/phase10-mcp.test.ts",
+        "line": 1,
+        "column": 3602,
+        "nesting": 0,
+        "name": "MCP lifecycle, lexical search, graph queries, and Phase 9 tools reuse core services"
+      },
+      "after": {
+        "file": "test/phase10-mcp.test.ts",
+        "line": 1,
+        "column": 3612,
+        "nesting": 0,
+        "name": "MCP lifecycle, lexical search, graph queries, and Phase 9 tools reuse core services"
+      }
+    },
+    {
+      "before": {
+        "file": "test/phase10-mcp.test.ts",
+        "line": 1,
+        "column": 5722,
+        "nesting": 0,
+        "name": "MCP maps a failed index outcome to the existing error wire format"
+      },
+      "after": {
+        "file": "test/phase10-mcp.test.ts",
+        "line": 1,
+        "column": 5732,
+        "nesting": 0,
+        "name": "MCP maps a failed index outcome to the existing error wire format"
+      }
+    },
+    {
+      "before": {
+        "file": "test/phase15e-mcp-inspector.test.ts",
+        "line": 1,
+        "column": 6916,
+        "nesting": 0,
+        "name": "MCP Inspector v2 verifies the actual stdio server contract"
+      },
+      "after": {
+        "file": "test/phase15e-mcp-inspector.test.ts",
+        "line": 1,
+        "column": 6952,
+        "nesting": 0,
+        "name": "MCP Inspector v2 verifies the actual stdio server contract"
+      }
+    },
+    {
+      "before": {
+        "file": "test/phase15e-mcp-metadata.test.ts",
+        "line": 1,
+        "column": 2405,
+        "nesting": 0,
+        "name": "MCP tools/list exposes truthful local safety annotations"
+      },
+      "after": {
+        "file": "test/phase15e-mcp-metadata.test.ts",
+        "line": 1,
+        "column": 2415,
+        "nesting": 0,
+        "name": "MCP tools/list exposes truthful local safety annotations"
+      }
+    },
+    {
+      "before": {
+        "file": "test/phase15e-mcp-metadata.test.ts",
+        "line": 1,
+        "column": 3029,
+        "nesting": 0,
+        "name": "MCP tools/list distinguishes adjacent tools and guides material inputs"
+      },
+      "after": {
+        "file": "test/phase15e-mcp-metadata.test.ts",
+        "line": 1,
+        "column": 3039,
+        "nesting": 0,
+        "name": "MCP tools/list distinguishes adjacent tools and guides material inputs"
+      }
+    }
+  ],
+  "replacements": [
+    {
+      "before": {
+        "file": "test/agy-integration.test.ts",
+        "line": 1,
+        "column": 1211,
+        "nesting": 0,
+        "name": "Antigravity is a distinct integration that detects agy, not Gemini or stale config"
+      },
+      "after": {
+        "file": "test/agy-integration.test.ts",
+        "line": 1,
+        "column": 1362,
+        "nesting": 0,
+        "name": "Antigravity is distinct from Gemini and detects CLI or its valid MCP config"
+      }
+    }
+  ],
+  "requiredNewTests": [
+    {
+      "identity": {
+        "file": "test/index-terminal-spinner.test.ts",
+        "line": 14,
+        "column": 797,
+        "nesting": 0,
+        "name": "Native terminal renders Unicode spinner frames during synchronous work"
+      },
+      "candidateBlob": "17c5d260796eebaa89514d96873c268ee9a59044"
+    },
+    {
+      "identity": {
+        "file": "test/native-embedding-worker.test.ts",
+        "line": 24,
+        "column": 6712,
+        "nesting": 0,
+        "name": "Native runner configuration rejects drive-relative or root-relative Windows paths"
+      },
+      "candidateBlob": "a40e0dc8fcbba06e1f4302f74265c46d85a44b10"
+    },
+    {
+      "identity": {
+        "file": "test/native-embedding-worker.test.ts",
+        "line": 24,
+        "column": 7094,
+        "nesting": 0,
+        "name": "Native worker binds the platform runtime identity and requires explicit trust"
+      },
+      "candidateBlob": "a40e0dc8fcbba06e1f4302f74265c46d85a44b10"
+    }
+  ]
+}

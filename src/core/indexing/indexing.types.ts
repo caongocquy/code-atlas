@@ -6,6 +6,7 @@ import type { CodeChunk } from "../graph/parsers/types.js";
 import type { CodeGraph } from "../graph/types.js";
 import type { InvalidationPlan } from "./invalidation-planner.js";
 import type { IndexWorkCounters } from "./index-work-counters.js";
+import type { RepositoryScanSummary } from "../repository/repository-files.js";
 import type { ScipIndexer } from "./scip-indexer.types.js";
 
 export type InvalidationReasonCode =
@@ -140,6 +141,7 @@ export type IndexingChanges = {
   changeDetection: ChangeDetectionMode;
   files: string[];
   relativeFiles: string[];
+  scan: RepositoryScanSummary;
   candidateFiles: string[];
   fileHashes: Map<string, string>;
   addedFiles: string[];
@@ -190,6 +192,7 @@ export type PublishedIndexRun = {
   generationId: string;
   plan: InvalidationPlan;
   published: true;
+  scan: RepositoryScanSummary;
   counters: Readonly<IndexWorkCounters>;
   incrementalPlan?: IncrementalCapabilityPlan;
   phaseTimingsMs?: Readonly<IndexDiagnosticTimings>;

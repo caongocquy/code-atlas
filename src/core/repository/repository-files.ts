@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
 import ignore, { type Ignore } from "ignore";
 import { LANGUAGE_CONFIGS } from "../graph/parsers/languages.js";
@@ -49,7 +50,18 @@ const STACK_EXCLUDES: Record<string, readonly string[]> = {
   ios: ["Pods/", "DerivedData/", ".build/"],
 };
 
+export const DEFAULT_MAX_SOURCE_FILE_BYTES = 512 * 1024;
+
+export type RepositoryScanSummary = {
+  maxSourceFileBytes: number;
+  skippedLargeFileCount: number;
+  skippedLargeFiles: { path: string; bytes: number }[];
+};
+
+export type RepositoryScan = RepositoryScanSummary & { files: string[] };
+
 export type RepositoryExcludeResolution = {
+  maxSourceFileBytes: number;
   stacks: string[];
   patterns: string[];
   gitignorePatterns: string[];
@@ -80,21 +92,29 @@ export async function resolveRepositoryExcludes(repoPath: string): Promise<Repos
   if (names.has("go.mod") || sourceLanguages.has("go")) stacks.add("go");
   if (names.has("Podfile") || names.has("Package.swift") || [...names].some((name) => name.endsWith(".xcodeproj")) || sourceLanguages.has("swift")) stacks.add("ios");
 
-  const projectPatterns = (await readRepositoryConfig(rootPath)).excludes ?? [];
-  const gitignorePatterns = await readIgnorePatterns(rootPath);
+  const config = await readRepositoryConfig(rootPath);
+  const projectPatterns = config.excludes ?? [];
+  const gitignorePatterns = readIgnorePatterns(rootPath, true);
   const patterns = [
     ...[...safeExcludedDirectories].map((name) => `${name}/`),
     ...[...stacks].flatMap((stack) => STACK_EXCLUDES[stack] ?? []),
     ...projectPatterns,
     ...gitignorePatterns,
   ];
-  const matcher = (ignore as unknown as () => Ignore)();
-  for (const pattern of patterns) {
-    try {
-      matcher.add(pattern);
-    } catch {
-      // Ignore malformed patterns and keep scanning with the remaining rules.
-    }
+  const matcher = createMatcher(patterns);
+  const directoryMatchers = new Map<string, Ignore>([["", matcher]]);
+  // Only materialize a new matcher when a directory supplies additional rules.
+  // Scope each nested rule into the repository-root matcher so negation can
+  // override an ancestor rule without weakening Git's ignored-parent rule.
+  function matcherFor(directory: string): Ignore {
+    const cached = directoryMatchers.get(directory);
+    if (cached) return cached;
+    const parent = matcherFor(path.posix.dirname(directory) === "." ? "" : path.posix.dirname(directory));
+    const nestedPatterns = readIgnorePatterns(path.join(rootPath, directory));
+    const scoped = nestedPatterns.flatMap(rule => scopeIgnoreRule(directory, rule));
+    const result = scoped.length ? createMatcher([parent, ...scoped]) : parent;
+    directoryMatchers.set(directory, result);
+    return result;
   }
   const sources = [
     `built-ins ${safeExcludedDirectories.size}`,
@@ -103,6 +123,7 @@ export async function resolveRepositoryExcludes(repoPath: string): Promise<Repos
     ...(gitignorePatterns.length > 0 ? [`.gitignore ${gitignorePatterns.length}`] : []),
   ];
   return {
+    maxSourceFileBytes: config.maxSourceFileBytes ?? DEFAULT_MAX_SOURCE_FILE_BYTES,
     stacks: [...stacks].sort(),
     patterns,
     gitignorePatterns,
@@ -110,7 +131,17 @@ export async function resolveRepositoryExcludes(repoPath: string): Promise<Repos
     matches(relativePath, isDirectory = false) {
       const normalized = relativePath.split(path.sep).join("/");
       if (normalized.split("/").some((part) => safeExcludedDirectories.has(part))) return true;
-      return matcher.ignores(isDirectory && !normalized.endsWith("/") ? `${normalized}/` : normalized);
+      // Check parents before consulting their .gitignore; ignored directories
+      // cannot be reopened by an ignore file inside them.
+      const parts = normalized.replace(/\/$/, "").split("/");
+      let directory = "";
+      for (const [index, part] of parts.entries()) {
+        const current = directory ? `${directory}/${part}` : part;
+        const directoryEntry = index < parts.length - 1 || isDirectory;
+        if (matcherFor(directory).ignores(directoryEntry ? `${current}/` : current)) return true;
+        directory = current;
+      }
+      return false;
     },
   };
 }
@@ -163,68 +194,85 @@ function hasDependency(packageJson: Record<string, unknown> | undefined, name: s
   );
 }
 
+function createMatcher(patterns: readonly (string | Ignore)[]): Ignore {
+  const matcher = (ignore as unknown as () => Ignore)();
+  for (const pattern of patterns) {
+    try { matcher.add(pattern); } catch {
+      // Ignore malformed patterns and keep scanning with the remaining rules.
+    }
+  }
+  return matcher;
+}
+
+function scopeIgnoreRule(directory: string, rule: string): string[] {
+  if (!rule.trim() || rule.startsWith("#")) return [];
+  const negation = rule.startsWith("!") ? "!" : "";
+  const pattern = negation ? rule.slice(1) : rule;
+  if (!pattern.trim() || pattern.trimEnd() === "/") return [];
+  // A slash (apart from the trailing directory marker) anchors the rule
+  // relative to its .gitignore. Otherwise it matches at every depth.
+  const anchored = pattern.trimEnd().replace(/\/$/, "").includes("/");
+  const literalDirectory = directory.replace(/[\\*?[\]#!]/g, "\\$&");
+  return [`${negation}${literalDirectory}/${anchored ? "" : "**/"}${pattern.replace(/^\//, "")}`];
+}
+
 async function scanDirectory(
   directory: string,
   rootPath: string,
   excludes: RepositoryExcludeResolution,
-): Promise<string[]> {
-  if (directory !== rootPath && await hasRepositoryMarker(directory)) {
-    return [];
-  }
-
-  const entries = await fs.readdir(directory, {
-    withFileTypes: true,
-  });
-
-  const files: string[] = [];
+  scan: RepositoryScan,
+): Promise<void> {
+  if (directory !== rootPath && await hasRepositoryMarker(directory)) return;
+  const entries = await fs.readdir(directory, { withFileTypes: true });
 
   for (const entry of entries) {
     const fullPath = path.join(directory, entry.name);
     const relativePath = path.relative(rootPath, fullPath).split(path.sep).join("/");
-
-    if (entry.isSymbolicLink()) {
-      continue;
-    }
-
+    if (entry.isSymbolicLink()) continue;
     if (entry.isDirectory()) {
-      if (excludes.matches(relativePath, true)) {
-        continue;
-      }
-
-      files.push(...(await scanDirectory(fullPath, rootPath, excludes)));
-
+      if (!excludes.matches(relativePath, true)) await scanDirectory(fullPath, rootPath, excludes, scan);
       continue;
     }
-
-    if (!entry.isFile()) {
+    if (!entry.isFile() || !allowedExtensions.has(path.extname(entry.name)) || excludes.matches(relativePath)) continue;
+    const stat = await fs.lstat(fullPath);
+    if (!stat.isFile()) continue;
+    if (stat.size > excludes.maxSourceFileBytes) {
+      scan.skippedLargeFiles.push({ path: relativePath, bytes: stat.size });
       continue;
     }
-
-    if (!allowedExtensions.has(path.extname(entry.name)) || excludes.matches(relativePath)) {
-      continue;
-    }
-
-    files.push(fullPath);
+    scan.files.push(fullPath);
   }
+}
 
-  return files;
+export async function scanRepository(
+  repoPath: string,
+  resolvedExcludes?: RepositoryExcludeResolution,
+): Promise<RepositoryScan> {
+  const rootPath = path.resolve(repoPath);
+  const excludes = resolvedExcludes ?? await resolveRepositoryExcludes(rootPath);
+  const scan: RepositoryScan = { maxSourceFileBytes: excludes.maxSourceFileBytes, skippedLargeFileCount: 0, skippedLargeFiles: [], files: [] };
+  await scanDirectory(rootPath, rootPath, excludes, scan);
+  scan.files.sort();
+  scan.skippedLargeFileCount = scan.skippedLargeFiles.length;
+  scan.skippedLargeFiles.sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : 0);
+  return scan;
 }
 
 export async function scanRepo(
   repoPath: string,
   resolvedExcludes?: RepositoryExcludeResolution,
 ): Promise<string[]> {
-  const rootPath = path.resolve(repoPath);
-  const excludes = resolvedExcludes ?? await resolveRepositoryExcludes(rootPath);
-  return (await scanDirectory(rootPath, rootPath, excludes)).sort();
+  return (await scanRepository(repoPath, resolvedExcludes)).files;
 }
 
-async function readIgnorePatterns(rootPath: string): Promise<string[]> {
+function readIgnorePatterns(directory: string, root = false): string[] {
   try {
-    const contents = await fs.readFile(path.join(rootPath, ".gitignore"), "utf8");
-    const patterns = contents.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    const file = path.join(directory, ".gitignore");
+    if (!lstatSync(file).isFile()) return [];
+    const patterns = readFileSync(file, "utf8").replace(/^\uFEFF/, "").split(/\r?\n/).filter(Boolean);
     // AtlasStore can protect a custom database path with this generated root rule.
-    if (patterns.length === 2 && patterns[0] === "*" && patterns[1] === "!.gitignore") return [];
+    const generatedRules = patterns.map(line => line.trim()).filter(Boolean);
+    if (root && generatedRules.length === 2 && generatedRules[0] === "*" && generatedRules[1] === "!.gitignore") return [];
     return patterns;
   } catch {
     return [];

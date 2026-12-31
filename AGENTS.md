@@ -134,10 +134,14 @@ Check current index capabilities with `repository_status` before relying on them
 | --- | --- |
 | Check index freshness/capabilities | `repository_status` |
 | Find code or symbols | `search_code`, `get_symbol` |
-| Explain incomplete evidence | `explain_incomplete` |
-| Compare structural changes | `graph_delta` |
-| Check architecture drift | `architecture_drift` |
-| Evaluate change policy | `change_gate` |
+| Assemble bounded task evidence | `compile_task_context` |
+| Assess structural blast radius | `impact` |
+| Inspect Git changes | `inspect_change` |
+
+The six tools above are the default. Specialized MCP tools are available with
+`CODE_ATLAS_MCP_MODE=advanced` configured in the MCP host and a restarted connection.
+When a specialized tool is not listed, use the corresponding CLI command
+(`affected-tests`, `explain-incomplete`, `graph-delta`, `architecture-drift`, `change-gate`).
 
 ### CLI
 

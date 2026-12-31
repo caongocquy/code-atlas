@@ -1,0 +1,9 @@
+[package]
+name = "codeatlas-native-embedding-worker"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ort = { version = "=2.0.0-rc.14", default-features = false, features = ["std","load-dynamic","api-30"] }
+tokenizers = { version = "=0.22.2", default-features = false, features = ["fancy-regex"] }
+serde_json = "1.0"
