@@ -21,9 +21,10 @@ The unchanged raw comparator is always preserved, including its exit status.
 The reviewed identity policy admits only exact source-bound coordinate moves,
 one intentional AGY detection-test replacement (valid AGY-only configuration
 is now an installation signal, while generic Gemini/malformed/unrelated
-configuration remains rejected), and the newly added Windows-only ConPTY
-spinner test's explicit skip on Darwin/Linux. The ConPTY test must run and
-pass on Windows. Both role suites must be strict green; no existing test may
+configuration remains rejected), and three newly added platform-specific
+checks: Windows ConPTY spinner and Windows path-rejection tests must run and
+pass on Windows (skipped on Darwin/Linux); the pinned Linux x64 native runtime
+identity test must run and pass on Linux (skipped on Darwin/Windows). Both role suites must be strict green; no existing test may
 be removed outside the reviewed replacement, get a different outcome, become
 skipped, or be replaced by an ambiguous identity. No new failure or todo is
 allowed. No general name-only fallback is used. The raw and reviewed reports

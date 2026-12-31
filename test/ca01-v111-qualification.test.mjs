@@ -17,8 +17,8 @@ test('exact reviewed identities translate without masking raw missing tests or p
   const result=qualify(platform);
   assert.equal(result.raw.missingTests.length,policy.moves.length+policy.replacements.length);
   assert.equal(result.translated.missingTests.length,0);
-  assert.equal(result.translated.newSkips.length,platform==='win32'?0:1);
-  assert.equal(result.translated.differentialPass,platform==='win32');
+  assert.equal(result.translated.newSkips.length,{darwin:3,linux:2,win32:1}[platform]);
+  assert.equal(result.translated.differentialPass,false);
   assert.equal(result.qualification,'V111_CELL_PASS');
   assert.equal(result.historicalGateChanged,false);
   assert.equal(result.releaseAuthorization,false);

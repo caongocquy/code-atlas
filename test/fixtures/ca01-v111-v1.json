@@ -2,8 +2,8 @@
   "schema": 1,
   "baseline": "ca789d685584341c8d78074b00c5daf810a09619",
   "baselineTree": "1e55ed97496bdd0c5942ce1786201983e36ead59",
-  "candidate": "bc32cc85561bb06886de72d006af2a235c2c6cf6",
-  "candidateTree": "f2b51e48057aa4151dda687785ca734361988515",
+  "candidate": "73ad5f739bd1f4ce91074f840ffe410926b25c24",
+  "candidateTree": "4a6f4579f8aa800532173804fc1152da587b737a",
   "baselineVersion": "1.10.1",
   "candidateVersion": "1.11.0",
   "branch": "refs/heads/feat/v111-unified",
@@ -539,6 +539,36 @@
       ],
       "skip": true,
       "candidateBlob": "37ab3fa607316f1121006de0f35856a5c51c50e1"
+    },
+    {
+      "identity": {
+        "file": "test/native-embedding-worker.test.ts",
+        "line": 24,
+        "column": 6712,
+        "nesting": 0,
+        "name": "Windows native runner configuration rejects drive-relative or root-relative paths"
+      },
+      "skipPlatforms": [
+        "darwin",
+        "linux"
+      ],
+      "skip": true,
+      "candidateBlob": "4e99b58facc21c4f699ae64b244058c0368df727"
+    },
+    {
+      "identity": {
+        "file": "test/native-embedding-worker.test.ts",
+        "line": 24,
+        "column": 7128,
+        "nesting": 0,
+        "name": "Linux x64 native worker binds the pinned CPU runtime identity and requires explicit trust"
+      },
+      "skipPlatforms": [
+        "darwin",
+        "win32"
+      ],
+      "skip": true,
+      "candidateBlob": "4e99b58facc21c4f699ae64b244058c0368df727"
     }
   ]
 }
