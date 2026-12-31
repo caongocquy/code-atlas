@@ -87,6 +87,6 @@ export async function compileTaskContextForRepository(repoPath: string, input: C
       },
     });
   } finally {
-    closeConfiguredProviders(providers);
+    await closeConfiguredProviders(providers);
   }
 }

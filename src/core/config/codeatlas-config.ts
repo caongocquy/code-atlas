@@ -1,3 +1,5 @@
+import path from "node:path";
+
 export type NextApplicationRoot = { path: string; packageJson: string };
 
 export type CodeAtlasRepositoryConfig = {
@@ -11,7 +13,7 @@ export type CodeAtlasRepositoryConfig = {
 };
 
 export type SemanticProviderConfig =
-  | { type: "builtin-local"; model?: string; revision?: string; dimensions?: number }
+  | { type: "builtin-local"; model?: string; revision?: string; dimensions?: number; backend?: "rust-ort"; runnerPath?: string }
   | { type: "openai-compatible"; baseUrl: string; model: string; apiKeyEnv?: string; dimensions?: number };
 
 export type SemanticConfig = {
@@ -56,13 +58,25 @@ function normalizeBaseUrl(value: unknown): string {
 export function parseSemanticProviderConfig(raw: unknown): SemanticProviderConfig {
   const provider = object(raw, "semantic.provider");
   if (provider.type === "builtin-local") {
-    for (const key of Object.keys(provider)) if (!["type", "model", "revision", "dimensions"].includes(key)) throw new Error(`semantic.provider.${key} is not supported.`);
+    for (const key of Object.keys(provider)) if (!["type", "model", "revision", "dimensions", "backend", "runnerPath"].includes(key)) throw new Error(`semantic.provider.${key} is not supported.`);
     const dimensions = provider.dimensions;
     if (dimensions !== undefined && (!Number.isSafeInteger(dimensions) || Number(dimensions) <= 0)) {
       throw new Error("semantic.provider.dimensions must be a positive integer.");
     }
+    const backend = provider.backend;
+    if (backend !== undefined && backend !== "rust-ort") throw new Error("semantic.provider.backend must be rust-ort when specified.");
+    const runnerPath = provider.runnerPath;
+    if (runnerPath !== undefined && (backend !== "rust-ort" || typeof runnerPath !== "string" || !path.isAbsolute(runnerPath) || runnerPath.includes("\0"))) {
+      throw new Error("semantic.provider.runnerPath requires rust-ort and an absolute local path.");
+    }
+    if (backend === "rust-ort" && (provider.model !== "Xenova/all-MiniLM-L6-v2"
+      || provider.revision !== "751bff37182d3f1213fa05d7196b954e230abad9" || provider.dimensions !== 384)) {
+      throw new Error("The experimental native backend requires the pinned MiniLM model, revision and 384 dimensions.");
+    }
     return {
       type: "builtin-local",
+      ...(backend ? { backend } : {}),
+      ...(typeof runnerPath === "string" ? { runnerPath } : {}),
       ...(provider.model === undefined ? {} : { model: modelId(provider.model, "semantic.provider.model") }),
       ...(provider.revision === undefined ? {} : { revision: nonEmptyString(provider.revision, "semantic.provider.revision") }),
       ...(dimensions === undefined ? {} : { dimensions: dimensions as number }),

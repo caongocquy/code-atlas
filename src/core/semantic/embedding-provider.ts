@@ -7,7 +7,10 @@ export type EmbeddingProvider = {
 
   isAvailable(): Promise<boolean>;
 
-  embedBatch(texts: string[]): Promise<number[][]>;
+  embedBatch(texts: string[], signal?: AbortSignal): Promise<number[][]>;
+  /** Explicit developer-selected providers must not silently downgrade on failure. */
+  readonly required?: boolean;
+  close?(): void | Promise<void>;
 
   countTokens?(text: string): Promise<number>;
 };

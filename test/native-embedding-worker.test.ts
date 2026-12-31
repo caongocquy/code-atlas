@@ -1,0 +1,124 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { parseSemanticProviderConfig } from "../src/core/config/codeatlas-config.js";
+import { NativeEmbeddingWorker, NATIVE_EMBEDDING_HELLO } from "../src/infrastructure/semantic/native-embedding-worker.js";
+import { createSemanticEmbeddingProvider } from "../src/infrastructure/semantic/provider-factory.js";
+import { embeddingProviderIdentity } from "../src/core/semantic/provider-identity.js";
+
+const model = "Xenova/all-MiniLM-L6-v2";
+const revision = "751bff37182d3f1213fa05d7196b954e230abad9";
+const script = `
+const readline=require("node:readline");
+const mode=process.argv[1];
+let seen=0;
+const hello=${JSON.stringify(NATIVE_EMBEDDING_HELLO)};
+const rl=readline.createInterface({input:process.stdin});
+rl.on("line",line=>{
+ const req=JSON.parse(line);
+ if(req.op==="hello"){
+  if(mode==="badHandshake") return console.log(JSON.stringify({...hello,id:req.id,protocol:99}));
+  return console.log(JSON.stringify({...hello,id:req.id}));
+ }
+ if(mode==="hang") return;
+ if(mode==="exit") return process.exit(17);
+ if(mode==="oversized") return process.stdout.write("x".repeat(1100000));
+ if(mode==="wrongId") return console.log(JSON.stringify({protocol:1,id:req.id+1,vectors:[]}));
+ if(mode==="malformed") return console.log("not json");
+ seen++;
+ const vectors=req.texts.map(()=>[1,...Array(383).fill(0)]);
+ if(mode==="wrongShape")return console.log(JSON.stringify({protocol:1,id:req.id,vectors:[[1]]}));
+ console.log(JSON.stringify({protocol:1,id:req.id,vectors}));
+});
+`;
+function worker(mode="good", timeoutMs=500){
+ return new NativeEmbeddingWorker(process.execPath,["-e",script,mode],{timeoutMs});
+}
+
+test("native local config is explicit, pinned and does not alter default provider identity",()=>{
+ const config={ type:"builtin-local",model,revision,dimensions:384 } as const;
+ assert.deepEqual(parseSemanticProviderConfig(config),config);
+ assert.deepEqual(parseSemanticProviderConfig({...config,backend:"rust-ort",runnerPath:"/approved/native"}),{...config,backend:"rust-ort",runnerPath:"/approved/native"});
+ for(const bad of [{backend:"other"},{backend:"rust-ort",revision:"main"},{backend:"rust-ort",model:"other/model"},{backend:"rust-ort",dimensions:128},{runnerPath:"/unapproved"},{backend:"rust-ort",runnerPath:"relative"}]){
+  assert.throws(()=>parseSemanticProviderConfig({...config,...bad}),/backend|native|runnerPath|pinned|dimensions/i);
+ }
+ const existing=createSemanticEmbeddingProvider(config);
+ assert.equal(existing.id,"transformers-local");
+ const native=createSemanticEmbeddingProvider({...config,backend:"rust-ort"});
+ assert.notEqual(embeddingProviderIdentity(native),embeddingProviderIdentity(existing));
+ native.close?.();
+});
+
+test("persistent worker validates handshake, response, and reuses one process for batches",async()=>{
+ const w=worker();
+ try{
+  const first=await w.embed(["one","two"]);
+  const pid=w.pid;
+  const next=await w.embed(["three"]);
+  assert.ok(pid);
+  assert.equal(w.pid,pid);
+  assert.equal(first.length,2);assert.equal(next[0]?.length,384);
+ }finally{await w.close()}
+ assert.equal(w.pid,undefined);
+});
+
+test("native worker closes on malformed output, oversized output, wrong ID and bad handshake",async()=>{
+ for(const mode of ["badHandshake","wrongId","malformed","oversized","wrongShape","exit"]){
+  const w=worker(mode);
+  try{await assert.rejects(w.embed(["test"]),/native|worker|response|protocol|exit/i)}
+  finally{await w.close()}
+  assert.equal(w.pid,undefined);
+ }
+});
+
+test("worker timeout and abort kill and reap hung process; request bounds fail closed",async()=>{
+ const timeout=worker("hang",80);
+ try{await assert.rejects(timeout.embed(["test"]),/timeout/i)}finally{await timeout.close()}
+ assert.equal(timeout.pid,undefined);
+ const abort=worker("hang");
+ const controller=new AbortController();
+ const pending=abort.embed(["test"],controller.signal);
+ setTimeout(()=>controller.abort(),30);
+ try{await assert.rejects(pending,/cancel|abort/i)}finally{await abort.close()}
+ assert.equal(abort.pid,undefined);
+ const tooLarge=worker();
+ try{
+  await assert.rejects(tooLarge.embed(Array(33).fill("test")),/batch/i);
+  await assert.rejects(tooLarge.embed(["x".repeat(1100000)]),/limit|large|size/i);
+ }finally{await tooLarge.close()}
+});
+
+test("explicit required provider failure keeps previous active generation and never falls back", async ()=>{
+ const { mkdtemp,writeFile,rm }=await import("node:fs/promises");
+ const { tmpdir }=await import("node:os");
+ const { default:path }=await import("node:path");
+ const { indexRepository,syncRepository }=await import("../src/core/indexing/index-pipeline.service.js");
+ const { SqliteVectorStore }=await import("../src/storage/atlas/sqlite-vector.store.js");
+ const root=await mkdtemp(path.join(tmpdir(),"atlas-native-fail-"));
+ const vectorStore=new SqliteVectorStore(path.join(root,".codeatlas","atlas.db"));
+ try{
+  await writeFile(path.join(root,"small.ts"),"export const x = 1;");
+  const first=await indexRepository(root,{skipGit:true});
+  assert.equal(first.kind,"published");
+  const bad={id:"native-test",version:"1",dimensions:384,required:true,isAvailable:async()=>true,embedBatch:async()=>{throw new Error("native failed")}};
+  // Force a real semantic batch; no graph/semantic publication if explicit embedding fails.
+  await writeFile(path.join(root,"small.ts"),"export const x = 2;");
+  const failed=await syncRepository(root,{skipGit:true,includeSemantic:true,semanticProviders:{embeddingProvider:bad,vectorStore}});
+  assert.equal(failed.kind,"failed");
+  if(first.kind==="published"&&failed.kind==="failed")assert.equal(failed.activeGenerationId,first.generationId);
+ }finally{vectorStore.close();await rm(root,{recursive:true,force:true})}
+});
+
+test("untrusted repository runner selection cannot launch without explicit environment approval", async ()=>{
+ const key="CODEATLAS_NATIVE_EMBEDDING_RUNNER";
+ const hashKey="CODEATLAS_NATIVE_EMBEDDING_RUNNER_SHA256";
+ const saved=process.env[key],savedHash=process.env[hashKey];
+ delete process.env[key];delete process.env[hashKey];
+ try{
+  const provider=createSemanticEmbeddingProvider({type:"builtin-local",model,revision,dimensions:384,backend:"rust-ort",runnerPath:process.execPath});
+  await assert.rejects(provider.isAvailable(),/explicit absolute|only developer/i);
+  await provider.close?.();
+ }finally{
+  if(saved===undefined)delete process.env[key];else process.env[key]=saved;
+  if(savedHash===undefined)delete process.env[hashKey];else process.env[hashKey]=savedHash;
+ }
+});

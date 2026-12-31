@@ -103,6 +103,61 @@ has its own validation and size limits; the source limit does not relax those
 limits. A file used as configuration can still be acquired as configuration even
 when it is excluded from source indexing by size.
 
+## Experimental native embedding worker (developer only)
+
+The default semantic provider remains Transformers.js + ONNX Runtime. An
+experimental **macOS arm64 only** native FP32 worker can be built from source
+without changing existing installs or requiring Rust for normal CodeAtlas usage.
+It currently supports only the pinned `Xenova/all-MiniLM-L6-v2` model below.
+
+After provisioning the pinned model with normal `code-atlas semantic setup`,
+build the worker using an existing Rust toolchain:
+
+```bash
+cd native/embedding-worker
+cargo build --release --locked
+export CODEATLAS_NATIVE_EMBEDDING_RUNNER="$PWD/target/release/codeatlas-native-embedding-worker"
+export CODEATLAS_NATIVE_EMBEDDING_RUNNER_SHA256="$(shasum -a 256 "$CODEATLAS_NATIVE_EMBEDDING_RUNNER" | cut -d' ' -f1)"
+```
+
+Only set these environment variables for a worker you have deliberately built and
+trust. Repository configuration cannot select another executable; an optional
+absolute `runnerPath` must match the environment-approved runner. The worker
+uses the exact pinned ONNX Runtime library already installed with CodeAtlas and
+verifies the hashes of the runner, model and tokenizer assets before use, with
+no remote download by the native provider.
+
+Set the repository semantic configuration manually:
+
+```json
+{
+  "version": 1,
+  "semantic": {
+    "enabled": true,
+    "provider": {
+      "type": "builtin-local",
+      "backend": "rust-ort",
+      "model": "Xenova/all-MiniLM-L6-v2",
+      "revision": "751bff37182d3f1213fa05d7196b954e230abad9",
+      "dimensions": 384
+    }
+  }
+}
+```
+
+Run `code-atlas semantic test`, then `code-atlas sync`. The backend has a
+distinct provider identity, so sync rebuilds semantic vectors instead of mixing
+them with existing embeddings. A missing or invalid worker fails closed; there
+is no automatic fallback to Transformers.js. Remove the backend and runnerPath
+fields and sync to switch back to the default provider. Native setup and
+upgrade commands are not supported by this experiment.
+
+This source-only prototype is **not shipped in npm or portable releases**; no
+Windows, Linux or Intel Mac release support is claimed. A later release would
+need immutable reviewed per-platform binaries, ABI/hash and parity tests,
+distribution and signing verification, without requiring manual build steps.
+INT8 is not enabled here; retrieval evaluation must precede a precision change.
+
 ## Optional Next.js application roots
 
 For nested Next.js App Router applications, explicitly map each application root

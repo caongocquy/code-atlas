@@ -513,7 +513,7 @@ export async function getRepositoryStatus(
       framework: summarizeFrameworkCoverage(frameworkSnapshot, frameworkVersion, reliability, { capability: "framework_repository" }),
     };
   } finally {
-    closeConfiguredProviders(configuredProviders);
+    await closeConfiguredProviders(configuredProviders);
     store.close();
   }
 }

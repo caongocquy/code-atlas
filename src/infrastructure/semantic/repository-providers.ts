@@ -28,8 +28,9 @@ export async function createConfiguredProviders(
   return providers;
 }
 
-export function closeConfiguredProviders(providers: DefaultProviderSet | undefined): void {
-  if (providers && "close" in providers.vectorStore && typeof providers.vectorStore.close === "function") {
-    providers.vectorStore.close();
+export async function closeConfiguredProviders(providers: DefaultProviderSet | undefined): Promise<void> {
+  try { await providers?.embeddingProvider?.close?.(); }
+  finally {
+    if (providers && "close" in providers.vectorStore && typeof providers.vectorStore.close === "function") providers.vectorStore.close();
   }
 }

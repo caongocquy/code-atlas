@@ -102,7 +102,7 @@ export async function runIndexingCommand(
       if (process.env.DEBUG) process.stderr.write(`${error instanceof Error ? error.stack ?? "" : ""}\n`);
     }
   } finally {
-    try { closeConfiguredProviders(providers); }
+    try { await closeConfiguredProviders(providers); }
     finally { cancellation.dispose(); }
   }
 }

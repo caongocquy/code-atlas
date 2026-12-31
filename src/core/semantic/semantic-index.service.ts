@@ -77,7 +77,7 @@ export async function prepareSemanticCandidateFromFacts(
   progress?.update?.(`Embedding semantic chunks 0/${dirtyChunks.length}`, true);
   for (const batch of batches) {
     throwIfIndexCancelled(signal);
-    const vectors = await embeddingProvider.embedBatch(batch.map(({ text }) => text));
+    const vectors = await embeddingProvider.embedBatch(batch.map(({ text }) => text), signal);
     if (signal) await yieldIndexCancellation(signal);
     if (vectors.length !== batch.length) throw new Error(`Embedding batch mismatch: expected ${batch.length}, received ${vectors.length}`);
     for (let index = 0; index < batch.length; index += 1) {

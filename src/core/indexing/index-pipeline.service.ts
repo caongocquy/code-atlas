@@ -566,6 +566,10 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
       && previousManifest.versions.reliabilityVersion === RELIABILITY_VERSION
       && previousManifest.versions.scipFingerprint === scipFingerprint
       && previousManifest.versions.scipStatus === scipStatusBeforeRun;
+    if (options.includeSemantic && options.semanticProviders?.embeddingProvider.required &&
+      !(await options.semanticProviders.embeddingProvider.isAvailable() && await options.semanticProviders.vectorStore.isAvailable())) {
+      throw new Error("Explicit native semantic provider is unavailable.");
+    }
     const semanticCompatible = !options.includeSemantic || (options.semanticProviders !== undefined
       && activeSemanticEnabled && !semanticFullRebuild && semanticDirtyPaths.size === 0
       && await options.semanticProviders.embeddingProvider.isAvailable()
@@ -1043,6 +1047,7 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
         try {
           const available = await providers.embeddingProvider.isAvailable() && await providers.vectorStore.isAvailable();
           if (!available) {
+            if (providers.embeddingProvider.required) throw new Error("Explicit native semantic provider is unavailable.");
             if (activeSemanticEnabled) {
               semanticFailure = "Semantic provider is unavailable while an active semantic capability exists.";
               preserveSemantic();
@@ -1081,6 +1086,7 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
           }
         } catch (error) {
           throwIfIndexCancelled(options.signal);
+          if (providers.embeddingProvider.required) throw error;
           semanticFailure = error instanceof Error ? error.message : String(error);
           if (activeSemanticEnabled) {
             preserveSemantic();

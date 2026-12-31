@@ -694,7 +694,7 @@ async function optionalProviders(repoPath: string, enabled: boolean, readOnly = 
 }
 
 async function closeProviders(providers: DefaultProviderSet | undefined): Promise<void> {
-  closeConfiguredProviders(providers);
+  await closeConfiguredProviders(providers);
 }
 
 export type McpToolSurface = "compact" | "advanced";

@@ -26,6 +26,7 @@ function providerDetails(provider: SemanticProviderConfig): Record<string, unkno
     type: provider.type,
     ...(provider.model ? { model: provider.model } : {}),
     ...(provider.type === "builtin-local" && provider.revision ? { revision: provider.revision } : {}),
+    ...(provider.type === "builtin-local" && provider.backend ? { backend: provider.backend } : {}),
     ...(provider.type === "openai-compatible" ? {
       baseUrl: provider.baseUrl,
       ...(provider.apiKeyEnv ? { apiKeyEnv: provider.apiKeyEnv } : {}),
@@ -38,6 +39,7 @@ export async function setupSemanticProvider(repoPath: string, rawProvider: unkno
   const root = canonicalRepositoryPath(path.resolve(repoPath));
   const providerConfig = parseSemanticProviderConfig(rawProvider);
   const existing = await readRepositoryConfig(root);
+  if (providerConfig.type === "builtin-local" && providerConfig.backend) throw new SemanticProviderError("SEMANTIC_RUNTIME_FAILED", "Native prototype setup is offline and manual; provision the pinned default model before opting in through codeatlas.config.json.");
   let provider;
   let localProvider: ReturnType<typeof createTransformersLocalEmbeddingProvider> | undefined;
   try {
@@ -100,13 +102,15 @@ export async function testSemanticProvider(repoPath: string, options: SemanticLi
   const config = await readRepositoryConfig(repoPath);
   if (!config.semantic) throw new SemanticProviderError("SEMANTIC_RUNTIME_FAILED", "No semantic provider is configured.");
   const provider = createSemanticEmbeddingProvider(config.semantic.provider, options);
-  return {
-    status: "passed" as const,
-    provider: providerDetails(config.semantic.provider),
-    probe: await probeEmbeddingProvider(provider),
-    configChanged: false,
-    indexChanged: false,
-  };
+  try {
+    return {
+      status: "passed" as const,
+      provider: providerDetails(config.semantic.provider),
+      probe: await probeEmbeddingProvider(provider),
+      configChanged: false,
+      indexChanged: false,
+    };
+  } finally { await provider.close?.(); }
 }
 
 export async function getSemanticStatus(repoPath: string) {
@@ -141,6 +145,7 @@ export async function getSemanticStatus(repoPath: string) {
   } catch (error) {
     providerError ??= error;
   } finally {
+    await providers?.embeddingProvider?.close?.();
     providers?.vectorStore && "close" in providers.vectorStore && typeof providers.vectorStore.close === "function"
       ? providers.vectorStore.close()
       : undefined;
@@ -210,6 +215,7 @@ export async function upgradeSemanticProvider(repoPath: string, options: Semanti
   }
   const root = canonicalRepositoryPath(path.resolve(repoPath));
   const previous = config.semantic.provider;
+  if (previous.backend) throw new SemanticProviderError("SEMANTIC_RUNTIME_FAILED", "Native prototype model upgrades are unsupported; switch to the default provider explicitly.");
   const candidate: Extract<SemanticProviderConfig, { type: "builtin-local" }> = {
     type: "builtin-local",
     model: previous.model ?? DEFAULT_LOCAL_EMBEDDING_MODEL,
