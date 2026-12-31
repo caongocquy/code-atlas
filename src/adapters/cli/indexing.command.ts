@@ -17,7 +17,15 @@ export async function runIndexingCommand(
   repoPath = path.resolve("."),
 ): Promise<void> {
   const json = args.includes("--json");
-  const explicitPath = args.find((arg) => !arg.startsWith("--"));
+  const allowedOptions = new Set(operation === "status" ? ["--json"] : ["--json", "--quiet", "--skip-git", "--diagnostic-timings"]);
+  const unknownOption = args.find((arg) => arg.startsWith("-") && !allowedOptions.has(arg));
+  if (unknownOption) {
+    const hint = unknownOption === "--diagnostic-timing" && operation !== "status" ? " Did you mean --diagnostic-timings?" : "";
+    throw new Error(`Unknown option ${unknownOption} for ${operation}.${hint}`);
+  }
+  const paths = args.filter((arg) => !arg.startsWith("-"));
+  if (paths.length > 1) throw new Error(`${operation} accepts only one repository path.`);
+  const explicitPath = paths[0];
   const targetPath = explicitPath ? path.resolve(repoPath, explicitPath) : repoPath;
   if (operation === "status") {
     const result = await getRepositoryStatusReadOnly(targetPath);

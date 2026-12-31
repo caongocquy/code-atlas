@@ -86,6 +86,7 @@ const details: Record<string, string[]> = {
     "",
     "Options:",
     "  --skip-git         Use filesystem scanning instead of Git change detection",
+    "  --quiet            Suppress human progress and summary output",
     "  --json             Print machine-readable output",
     "  --diagnostic-timings Print bounded index phase timings to stderr",
     "",

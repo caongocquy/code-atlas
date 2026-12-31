@@ -70,14 +70,32 @@ async function runCancellableTerminalTask(task: Task): Promise<void> {
     clearScreenDown(output);
     rows = 0;
   };
-  const update = (message: string) => {
+  const render = (message: string) => {
     clear();
     output.write(message);
     const columns = Math.max(1, output.columns ?? 80);
     rows = stripVTControlCharacters(message).split(/\r?\n/)
       .reduce((count, line) => count + Math.max(1, Math.ceil(line.length / columns)), 0);
   };
+  let currentMessage = task.title;
+  let updatedAt = performance.now();
+  let displayedSeconds = 0;
+  const update = (message: string) => {
+    currentMessage = message;
+    updatedAt = performance.now();
+    displayedSeconds = 0;
+    render(message);
+  };
   update(task.title);
+  // The cooperative renderer avoids raw stdin; refresh indeterminate work
+  // without changing real counts or pretending that atomic writes have a percentage.
+  const heartbeat = setInterval(() => {
+    const seconds = Math.floor((performance.now() - updatedAt) / 1000);
+    if (seconds <= displayedSeconds) return;
+    displayedSeconds = seconds;
+    render(`${currentMessage} — ${seconds}s elapsed`);
+  }, 250);
+  heartbeat.unref();
   try {
     const result = await task.task(update);
     clear();
@@ -86,6 +104,8 @@ async function runCancellableTerminalTask(task: Task): Promise<void> {
     clear();
     if (!(error instanceof IndexCancelledError)) log.error(error instanceof Error ? error.message : String(error));
     throw error;
+  } finally {
+    clearInterval(heartbeat);
   }
 }
 
