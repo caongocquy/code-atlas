@@ -288,7 +288,7 @@ test("GitHub Release follows successful npm publication instead of racing the ta
 });
 
 test("release registry gate rejects same version from the wrong Git commit and retries only 404", () => {
-  const script = release.match(/ {10}set -euo pipefail\n {10}expected_commit=.+\n[\s\S]*?(?=\n\n {2}github-release:)/)?.[0];
+  const script = release.replace(/\r\n/g, "\n").match(/ {10}set -euo pipefail\n {10}expected_commit=.+\n[\s\S]*?(?=\n\n {2}github-release:)/)?.[0];
   assert.ok(script, "Expected actual registry gate shell step");
   const stub = `
     git() { printf '%s\\n' "$EXPECTED_COMMIT"; }
