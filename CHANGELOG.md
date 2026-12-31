@@ -10,8 +10,15 @@ All notable changes to CodeAtlas are documented here.
 
 - Support Antigravity MCP configuration with `code-atlas connect agy` and automatic detection in `connect --all`. Preserve unrelated configuration, support user and project scopes, and allow reconnecting stale or disabled entries. (#72)
 
+### Performance
+
+- Group similarly sized chunks for the built-in local embedding provider to reduce ONNX padding without changing result associations.
+
 ### Fixed
 
+- Show actual indexing stage boundaries, bounded file and embedding progress, and elapsed waits in interactive terminals; yield between semantic batches so queued cancellation stops before the next batch.
+- Reject unsupported indexing options and extra repository paths before scanning, with a suggestion for `--diagnostic-timing`.
+- Compare newly created branch pushes against their verified master merge base rather than unrelated historical commits when routing CA-01 qualification.
 - Hide unconfigured reranker status in the human CLI while retaining the JSON and MCP contracts. (#72)
 - Avoid scanning a repository during semantic status when the index database does not exist, preserving freshness checks for existing indexes. (#72)
 
