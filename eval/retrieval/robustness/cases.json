@@ -1,0 +1,134 @@
+{
+  "version": "retrieval-robustness-v1",
+  "cases": [
+    {
+      "id": "queue-backoff",
+      "queries": {
+        "identifier": "retryPause",
+        "paraphrase": "exponential backoff with a ceiling on retry intervals",
+        "identifierFree": "wait progressively longer after each failed delivery"
+      },
+      "exact": [
+        "queue/policy.js:retryPause",
+        "queue/worker.js:redeliveryPause"
+      ],
+      "supporting": [
+        "queue/worker.js:scheduleAgain"
+      ],
+      "related": [
+        "queue/policy.js:canRedeliver",
+        "queue/policy.js",
+        "queue/worker.js"
+      ]
+    },
+    {
+      "id": "queue-expiry",
+      "queries": {
+        "identifier": "hasExpired",
+        "paraphrase": "test lease expiration using acquisition time and duration",
+        "identifierFree": "determine whether a reservation is no longer valid"
+      },
+      "exact": [
+        "queue/policy.js:hasExpired",
+        "queue/worker.js:claimIsStale"
+      ],
+      "supporting": [
+        "queue/policy.js:leaseDeadline",
+        "queue/worker.js:releaseAbandoned",
+        "queue/worker.js:arrow_function@550"
+      ],
+      "related": [
+        "queue/policy.js",
+        "queue/worker.js"
+      ]
+    },
+    {
+      "id": "cache-eviction",
+      "queries": {
+        "identifier": "leastRecent",
+        "paraphrase": "choose the oldest accessed element for cache eviction",
+        "identifierFree": "select the untouched entry for removal when space runs out"
+      },
+      "exact": [
+        "cache/policy.js:leastRecent",
+        "cache/store.js:pickVictim"
+      ],
+      "supporting": [
+        "cache/store.js:dropIfFull",
+        "cache/policy.js:arrow_function@134",
+        "cache/store.js:arrow_function@139"
+      ],
+      "related": [
+        "cache/policy.js:remainingSlots",
+        "cache/policy.js",
+        "cache/store.js",
+        "cache/store.js:arrow_function@374"
+      ]
+    },
+    {
+      "id": "cache-key",
+      "queries": {
+        "identifier": "canonicalKey",
+        "paraphrase": "normalize mapping keys into deterministic encoded cache key",
+        "identifierFree": "construct one stable lookup label from unordered fields"
+      },
+      "exact": [
+        "cache/policy.js:canonicalKey",
+        "cache/store.js:stableLabel"
+      ],
+      "supporting": [
+        "cache/store.js:locateEntry",
+        "cache/policy.js:arrow_function@449",
+        "cache/store.js:arrow_function@480",
+        "cache/store.js:arrow_function@518"
+      ],
+      "related": [
+        "cache/policy.js:escapeValue",
+        "cache/policy.js",
+        "cache/store.js"
+      ]
+    },
+    {
+      "id": "billing-split",
+      "queries": {
+        "identifier": "splitCharge",
+        "paraphrase": "allocate integer payment shares and distribute the remainder",
+        "identifierFree": "distribute minor currency units across recipients without losing a cent"
+      },
+      "exact": [
+        "billing/policy.js:splitCharge",
+        "billing/ledger.js:apportionCoins"
+      ],
+      "supporting": [
+        "billing/ledger.js:postShares",
+        "billing/policy.js:arrow_function@213"
+      ],
+      "related": [
+        "billing/policy.js:validAmount",
+        "billing/policy.js",
+        "billing/ledger.js",
+        "billing/ledger.js:arrow_function@471"
+      ]
+    },
+    {
+      "id": "billing-refund",
+      "queries": {
+        "identifier": "refundRemaining",
+        "paraphrase": "compute outstanding refundable balance after previous reversals",
+        "identifierFree": "calculate how much money can still be returned"
+      },
+      "exact": [
+        "billing/policy.js:refundRemaining",
+        "billing/ledger.js:returnableBalance"
+      ],
+      "supporting": [
+        "billing/policy.js:allowedRefund",
+        "billing/ledger.js:recordReversal"
+      ],
+      "related": [
+        "billing/policy.js",
+        "billing/ledger.js"
+      ]
+    }
+  ]
+}
