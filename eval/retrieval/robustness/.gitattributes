@@ -1,0 +1,3 @@
+# Exact source/qrel hashes must survive Windows checkout with autocrlf enabled.
+*.js text eol=lf
+*.json text eol=lf
