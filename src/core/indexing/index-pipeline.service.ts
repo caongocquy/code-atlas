@@ -629,15 +629,40 @@ async function runPipelineLocked(inputPath: string, operation: "index" | "sync" 
     const readableSources = sourcePaths.filter((file) => changes.fileHashes.has(file));
     options.progress?.update?.(`Reading source files — 0/${readableSources.length}`, true);
     let readFiles = 0;
-    for (const relativePath of readableSources) {
-      throwIfIndexCancelled(options.signal);
-      const adapter = getLanguageAdapter(relativePath);
-      const contentHash = changes.fileHashes.get(relativePath);
-      if (!adapter || !contentHash) continue;
-      currentFiles.set(relativePath, { contentHash, language: adapter.language });
-      sources.set(relativePath, await fs.readFile(path.join(repoPath, relativePath), "utf8"));
-      readFiles += 1;
-      options.progress?.update?.(`Reading source files — ${readFiles}/${readableSources.length}`, readFiles === readableSources.length);
+    // Preserve the measured cold/reindex path; overlap only source-changed sync reads.
+    if (operation === "sync" && !forceRebuild && !graphVersionChanged && parserCompatible && !manifestInputsCompatible) {
+      const maxConcurrentSourceReads = 8;
+      for (let start = 0; start < readableSources.length; start += maxConcurrentSourceReads) {
+        throwIfIndexCancelled(options.signal);
+        // Drain all started reads before error/cancellation, then apply results in source order.
+        const batch = await Promise.allSettled(readableSources.slice(start, start + maxConcurrentSourceReads).map(async (relativePath) => {
+          const adapter = getLanguageAdapter(relativePath);
+          const contentHash = changes.fileHashes.get(relativePath);
+          if (!adapter || !contentHash) return undefined;
+          return { relativePath, contentHash, language: adapter.language, source: await fs.readFile(path.join(repoPath, relativePath), "utf8") };
+        }));
+        for (const result of batch) {
+          throwIfIndexCancelled(options.signal);
+          if (result.status === "rejected") throw result.reason;
+          if (!result.value) continue;
+          const { relativePath, contentHash, language, source } = result.value;
+          currentFiles.set(relativePath, { contentHash, language });
+          sources.set(relativePath, source);
+          readFiles += 1;
+          options.progress?.update?.(`Reading source files — ${readFiles}/${readableSources.length}`, readFiles === readableSources.length);
+        }
+      }
+    } else {
+      for (const relativePath of readableSources) {
+        throwIfIndexCancelled(options.signal);
+        const adapter = getLanguageAdapter(relativePath);
+        const contentHash = changes.fileHashes.get(relativePath);
+        if (!adapter || !contentHash) continue;
+        currentFiles.set(relativePath, { contentHash, language: adapter.language });
+        sources.set(relativePath, await fs.readFile(path.join(repoPath, relativePath), "utf8"));
+        readFiles += 1;
+        options.progress?.update?.(`Reading source files — ${readFiles}/${readableSources.length}`, readFiles === readableSources.length);
+      }
     }
 
     const frameworkConfigInputs: FrameworkConfigInput[] = mappedConfigInput?[mappedConfigInput]:[];
